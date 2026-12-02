@@ -1,66 +1,158 @@
-[README.md](https://github.com/user-attachments/files/34840420/README.md)
-# MealDash — local food delivery platform
+# MealDash setup and user guide
 
-MealDash is a PHP and MySQL marketplace prototype for ordering food from local restaurants. It uses familiar food delivery patterns—search and categories, restaurant cards and menus, a one-restaurant cart, checkout, order progress, courier assignment, and separate operations dashboards—while keeping the existing procedural PHP and XAMPP project structure.
+MealDash is a PHP and MySQL food delivery website for local development with XAMPP. This guide explains how to install it, open it in a browser, and use the customer, restaurant, courier, and administrator areas.
 
-## XAMPP setup
+## 1. What you need
 
-1. Back up any database you need to keep from phpMyAdmin (**Export**). The app now uses a database named `food_products`; the schema does not rename, copy, or delete the old `milk_products` database.
-2. Start **Apache** and **MySQL** in the XAMPP Control Panel.
-3. Open `http://localhost/phpmyadmin/`, choose **Import**, and select this repository's `schema.sql`. It creates and uses `food_products`, and adds the food-delivery tables and sample restaurants. It contains no `DROP`, `TRUNCATE`, or database rename statements. Reimporting is designed to be safe for existing rows.
-4. Open `http://localhost/milk_products/`, register a customer, then browse, add menu items from a single restaurant, enter a delivery address and place a cash-on-delivery order.
-5. Set up the first administrator in phpMyAdmin after registering an account. Replace the username with your own account:
+- Windows with XAMPP installed (PHP 8 or newer, Apache, and MySQL/MariaDB).
+- This project folder placed under XAMPP's `htdocs` directory.
+- A web browser.
+
+The default project path used in this guide is `D:\xampp\htdocs\milk_products`. If your XAMPP or folder location is different, use your actual path in the commands and URLs below.
+
+## 2. Install and start the website
+
+1. Copy or clone the project into `D:\xampp\htdocs\milk_products`. The folder should contain `schema.sql`, `index.php`, `includes`, and `customer`.
+2. Open **XAMPP Control Panel**.
+3. Click **Start** beside **Apache** and **MySQL**. Wait until both show as running.
+4. Open phpMyAdmin at [http://localhost/phpmyadmin/](http://localhost/phpmyadmin/).
+5. Before importing, export/backup any existing `food_products` database that you need to preserve.
+6. In phpMyAdmin, choose **Import**, select the `schema.sql` file in this project folder, then click **Import** at the bottom of the page. The script creates or updates the `food_products` database and inserts starter restaurants and dishes. It does not drop or truncate tables.
+7. Open [http://localhost/milk_products/](http://localhost/milk_products/) in your browser. You should see the MealDash storefront.
+
+If the browser shows a database error, check that MySQL is running and that the schema import completed. The app's default local database connection is host `localhost`, port `3306`, username `root`, empty password, and database `food_products`.
+
+### If your folder has a different name
+
+The URL uses the folder name inside `htdocs`. For example, if the project is in `D:\xampp\htdocs\mealdash`, open `http://localhost/mealdash/` instead. The project currently keeps small root-level PHP routes so the regular storefront links continue to work.
+
+## 3. Create the first administrator
+
+Public registration always creates a Customer account. To make your own account the first Admin:
+
+1. Open the website and choose **Create account**.
+2. Register using an account you control, then sign in once to confirm it works.
+3. Open phpMyAdmin, select the `food_products` database, and open the **SQL** tab.
+4. Replace `YOUR_USERNAME` below with the username you registered, then run:
 
    ```sql
+   USE food_products;
+
    UPDATE users
-   SET RoleID=(SELECT RoleID FROM roles WHERE RoleName='Admin')
-   WHERE UserName='YOUR_USERNAME';
+   SET RoleID = (
+       SELECT RoleID
+       FROM roles
+       WHERE RoleName = 'Admin'
+   )
+   WHERE UserName = 'YOUR_USERNAME';
    ```
 
-   Sign out and back in so the new role is picked up. The admin dashboard is at `http://localhost/milk_products/admin/`.
-6. Customers who want to sell can use **Become a restaurant partner** from Account. An administrator reviews applications from **Restaurants** and approves or rejects them. Admins can also assign the Driver role in **Users**. The restaurant workspace is `restaurant.php`; courier deliveries are at `courier.php`.
+5. Sign out of MealDash and sign in again. The administrator pages are available from the Admin navigation, or at [http://localhost/milk_products/admin/](http://localhost/milk_products/admin/).
 
-If your XAMPP folder or project URL differs, adjust the URL accordingly. The app defaults to the local XAMPP MySQL account `root` with an empty password. Optional environment overrides are `FOOD_DB_HOST`, `FOOD_DB_USER`, `FOOD_DB_PASSWORD`, `FOOD_DB_NAME`, and `FOOD_DB_PORT`; the database-name default is `food_products`.
+Do not leave the example username in the SQL. Only assign Admin to accounts you trust.
 
-## Included functionality
+## 4. How to use MealDash
 
-- **Customers:** registration and login, restaurant and dish search, category browsing, menu and price sorting, favorites, saved delivery addresses, persistent cart, COD checkout, order history, cancellation before acceptance, status history, courier location link, and a review after delivery.
-- **Restaurant owners:** partner application and approval flow, a private workspace, menu and category management, availability and stock, restaurant opening information, incoming order notifications, allowed order transitions, and basic best-selling item/order metrics.
-- **Couriers:** claim an unassigned ready order, view delivery details after assignment, confirm pickup, mark the trip underway, finish a delivery, and manually send GPS coordinates while the order is active.
-- **Administrators:** search/manage users and roles, activate/deactivate accounts, review restaurant applications, monitor and override an order with a recorded reason, see platform activity and dashboard metrics, and export date-filtered CSV reports for orders, revenue, restaurants, popular dishes, and users.
-- **Security:** prepared SQL statements, server-side role and ownership checks, CSRF checks on state-changing forms, session cookie protections and timeout, password hashing with one-time upgrade of legacy MD5 passwords at login, image upload validation, and spreadsheet-formula-safe CSV output.
+The Customer storefront and each Restaurant, Courier, and Admin dashboard include an in-app workflow panel with links to the next task for that role.
 
-The visual layout borrows common interaction conventions seen in established delivery services, such as prominent search, category discovery, restaurant/menu cards, basket totals, clear order states, and role-specific work areas. MealDash's name, code, styling, and sample content are original. Sample dish/restaurant image URLs point to Unsplash; replace them with images you have rights to use.
+### Customer
 
-## Database and existing data
+1. Create an account or sign in.
+2. On **Discover**, search for a restaurant or dish, browse food categories, and open a restaurant to see its menu.
+3. Choose a quantity from 1 to 99 (up to the available stock) and add food. A cart can contain dishes from one restaurant at a time. Enter dish preferences such as “less spicy” or “no onions” in the cart.
+4. Open **Cart**, confirm quantities, enter recipient name, phone, delivery address and delivery note, then choose **Cash on Delivery** or configured **VNPay**.
+5. Cash orders are placed immediately. VNPay orders open hosted checkout and reach the restaurant after a signed payment result is confirmed. Follow order progress from **My orders**.
+6. When a courier is assigned and the order is active, its page refreshes GPS coordinates every 10 seconds and offers the latest position in Google Maps. A customer may cancel a cash order while it is waiting for the restaurant; give a reason of at least five characters.
+7. After delivery, open the restaurant page to leave a rating and review. Use **Account** to update your profile, save addresses and manage favorite restaurants.
 
-`schema.sql` is the importable database setup script. It creates `food_products` and includes roles, users, categories, restaurants, menu items, addresses, carts, favorites, orders and item snapshots, status history, delivery assignments and locations, reviews, notifications, restaurant applications, and admin activity logs. It seeds starter categories and restaurants/menu items. It does not remove pre-existing tables or rows.
+### Restaurant owner
 
-Importing `schema.sql` into `food_products` does not move records from a separate `milk_products` database. Back up both databases before any manual migration. Keep the old database until you have verified a separate export/import. Existing user rows already in `food_products` are preserved; old MD5 password hashes are accepted once on successful login and upgraded to `password_hash()`.
+1. Register or sign in with a Customer account, open **Account**, and submit **Apply to join** with real restaurant details. An Admin reviews the partner application.
+2. After approval, sign out and back in to use **Restaurant Studio**. Update your restaurant name, cuisine, address, phone, opening hours and open/closed switch.
+3. Create and maintain your menu: use accurate item names/descriptions, positive prices, a category, and stock counts. Mark unavailable items accurately; zero stock prevents ordering.
+4. Review the full order, delivery note and per-dish preferences before accepting. Advance accepted orders in order: **Accepted → Preparing → Ready for pickup**. Couriers can claim them when ready.
+5. If rejecting an order while it is still eligible for cancellation, provide a reason of at least five characters. Orders cannot be cancelled from the merchant flow after they are ready for pickup.
+6. Keep food handling and delivery packaging safe and sealed, and keep hours, availability and stock current. Check low-stock alerts, delivered revenue, best sellers and the seven-day sales chart; export delivered sales to CSV.
 
-## Payment, maps, and other external services
+### Courier / Driver
 
-- **Payment:** Cash on Delivery is the only checkout method enabled. No payment processor or sandbox transaction is connected. Online payment needs a chosen provider, sandbox keys, server-side payment creation, verified callbacks/webhooks, and reconciliation before it can be enabled.
-- **Maps and GPS:** a courier can manually share a browser GPS point while a delivery is active. The customer can open the last point in Google Maps. There is no background tracking, live map, route/ETA service, or map SDK/API key.
-- **Notifications:** in-app notifications are stored and shown. The project does not send SMS, push, or email notifications; those require provider credentials and delivery handling.
+An Admin assigns the Driver role from **Users**. The driver signs out and back in, then opens **Deliveries**.
 
-## Tests
+1. Accept a delivery marked Ready for pickup. Customer contact and delivery details are shown only after the assignment is yours.
+2. Confirm pickup, then advance **Picked up → On the way → Delivered** in order. Only the assigned courier can update that delivery.
+3. For an active trip, choose **Start live GPS sharing** and allow browser location permission. Updates are sent while the page is open, at most once every 10 seconds. Choose Stop to end sharing. GPS requires HTTPS outside localhost; customers see the latest point on their active order page.
+4. Deliver to the address and follow the customer’s delivery note. Mark an order Delivered only after handoff is complete.
 
-PHP syntax checks:
+### Administrator
 
-```powershell
-Get-ChildItem -Recurse -Filter *.php | ForEach-Object { & 'D:\xampp\php\php.exe' -l $_.FullName }
-```
+Use the Admin navigation to:
 
-The automated database/service checks and full HTTP workflow tests require XAMPP MySQL and PHP. To keep tests away from real data, use a **separate database with `phase2_` in its name** and set `FOOD_DB_NAME` for the process. `tests/seed_fixtures.php` and `tests/run.php` refuse databases without this marker. The HTTP test expects a PHP server at `http://127.0.0.1:8765/` and uses temporary QA accounts. See [`docs/MANUAL_TEST_CHECKLIST.md`](docs/MANUAL_TEST_CHECKLIST.md) for the manual browser checks.
+- Review partner applications and verify their restaurant details before approval. Suspend or reject partners when needed.
+- Assign Restaurant and Driver roles only to the people who should receive those permissions. Registration creates Customer accounts only.
+- Search orders, investigate status and payment details, and use an override only with a clear reason.
+- For a cancelled paid VNPay order, issue any required refund through the provider portal and reconcile the marked Refund pending status.
+- View platform metrics and download date-filtered CSV files under **Reports**.
+
+For a restaurant partner, prefer the application and approval flow. For a courier, an Admin can change that user's role to **Driver** from **Users**.
+
+## 5. Features and limits
+
+- Customers browse while signed out; adding to cart and checkout require a signed-in Customer. The cart supports quantities 1–99 up to available stock, item preferences, and one restaurant at a time.
+- Restaurant accounts can manage their restaurant menu, stock, open status, and order workflow after approval.
+- Couriers can claim ready orders, update delivery status, and opt in to browser GPS sharing while an active-delivery page is open. Customers see updated coordinates on the order page.
+- The cart stores per-dish preference notes with the order. Restaurant owners see those notes alongside the delivery note.
+- Restaurant owners see delivered revenue, seven-day sales, best sellers, low-stock counts, incoming orders, and a scoped sales CSV export.
+- The starter schema seeds six approved demo restaurants with at least six menu items each. They are browse/order demo listings without owner accounts; use partner onboarding to create an owner-managed restaurant.
+- Cash on Delivery is available by default. VNPay hosted sandbox checkout is implemented and requires merchant credentials plus a publicly reachable HTTPS IPN callback before end-to-end payment testing.
+- Live GPS requires the courier page to stay open and location permission. This local version does not provide background tracking, turn-by-turn routing, or delivery ETAs.
+- Notifications are in-app only. Email, SMS, and push delivery are not configured.
+- Starter catalog photos use remote Unsplash URLs. Replace these with images you have permission to use. Restaurant menu uploads are stored in `uploads/`.
+
+
+- Guest visitors can browse but cannot add food or retain a guest cart. A signed-in Customer role is required at both the UI and server boundary.
+- Each dish quantity is 1–99 and cannot exceed available stock. Price, stock, restaurant hours and open status are revalidated during checkout. One cart can contain one restaurant at a time.
+- Restaurants can only manage their own menu and orders. Dish prices must be positive; stock cannot be negative. Order transitions follow the workflow above, and cancellation requires a meaningful reason.
+- The additive starter seed includes six sample restaurants with at least six dishes each. Sample restaurants have no login owner; a partner must apply and be approved before managing their own restaurant dashboard.
+
+## VNPay sandbox setup
+
+Cash on Delivery works without external credentials. VNPay is optional and its checkout option appears only after credentials are configured.
+
+1. Request a **VNPay sandbox merchant account** and test credentials from VNPay. The project uses VNPay's hosted gateway and never handles card or bank credentials itself.
+2. Copy `config.local.example.php` to `config.local.php` in the project root. Fill in `VNPAY_TMN_CODE` and `VNPAY_HASH_SECRET` using your sandbox values. Keep the sandbox payment URL while testing.
+3. Set `VNPAY_RETURN_URL` to the public browser-return URL for this project. Local XAMPP default: `http://localhost/milk_products/vnpay_return.php`.
+4. Configure the VNPay merchant IPN/notification URL as `https://YOUR_PUBLIC_HOST/vnpay_ipn.php`. VNPay must reach this URL directly; localhost is not reachable from VNPay. For local sandbox tests, use a temporary HTTPS tunnel and set the return URL and IPN URL to the tunnel address. Recreate the tunnel URL if it changes.
+5. Start Apache and MySQL, then place a VNPay test order. The app checks the callback signature, merchant code, transaction reference and exact amount before updating payment state. The IPN endpoint should receive a public HTTPS URL.
+6. For production, use the live credentials and live payment URL provided by VNPay. Do not expose credentials in source control or browser code.
+
+The default gateway endpoint is VNPay sandbox. The customer can select the payment method offered by VNPay (for example QR, domestic bank payment, or supported cards) on the hosted page. Which methods are available depends on the merchant configuration. A VNPay payment that arrives after an admin has cancelled its order is marked **Refund pending**; an administrator must issue and record that refund in the VNPay merchant portal. The app does not call a refund API.
+
+## 6. Database and existing data
+
+`schema.sql` is the import script and database definition for `food_products`. It creates the roles, users, categories, restaurants, menu items, saved addresses, carts, favorites, orders, delivery data, reviews, notifications, applications, and admin activity tables.
+
+The script does not copy data from a separate `milk_products` database. Keep the old database and take a backup before any manual migration. Existing `food_products` rows are kept, but you should still back up first and review the schema before importing it into a database that contains important data.
+
+The database connection can be changed with these environment variables when needed: `FOOD_DB_HOST`, `FOOD_DB_PORT`, `FOOD_DB_USER`, `FOOD_DB_PASSWORD`, and `FOOD_DB_NAME`. XAMPP defaults are used when they are not set. Never commit real passwords or secrets.
+
+## 7. Run the automated checks (optional)
+
+The tests require XAMPP MySQL/MariaDB and PHP. **Do not run them against a database with real data.** Make a temporary copy of `schema.sql`, replace its database name `food_products` with `food_products_phase2_test`, and import that temporary copy in phpMyAdmin. Keep the original `schema.sql` unchanged. Then open PowerShell in the project folder.
+
+Set the test database name for the current PowerShell window and create the test accounts:
 
 ```powershell
 $env:FOOD_DB_NAME = 'food_products_phase2_test'
 & 'D:\xampp\php\php.exe' 'tests\seed_fixtures.php'
+```
+
+Start the local PHP test server in that PowerShell window:
+
+```powershell
 & 'D:\xampp\php\php.exe' -S 127.0.0.1:8765 -t 'D:\xampp\htdocs\milk_products'
 ```
 
-In a second PowerShell window:
+Open a second PowerShell window in the project folder and run:
 
 ```powershell
 $env:FOOD_DB_NAME = 'food_products_phase2_test'
@@ -68,24 +160,34 @@ $env:FOOD_DB_NAME = 'food_products_phase2_test'
 & '.\tests\http-smoke.ps1'
 ```
 
-The fixture script prints the QA-only password. Never reuse it outside the disposable test database. Automated workflows create sample test accounts and orders in that database; recreate a fresh `phase2_` test database before repeating tests if you want a clean run.
+The fixture command prints test-only login information. Use it only with the isolated test database. The workflow tests create accounts and orders there. For a clean repeat, create a new isolated database and import `schema.sql` again.
 
-## Project map
+To check PHP syntax without running the workflows:
 
-| Path | Purpose |
+```powershell
+Get-ChildItem -Recurse -Filter *.php | ForEach-Object {
+    & 'D:\xampp\php\php.exe' -l $_.FullName
+}
+```
+
+## 8. Where to find the project files
+
+| Folder or file | What it contains |
 | --- | --- |
-| `schema.sql` | `food_products` schema, additive upgrades, and starter catalog |
-| `includes/` | Shared layout, auth/RBAC, CSRF, cart/order services, and DB connection |
-| `customer/` | Storefront, menus, cart, checkout, account, notifications, and tracking source |
-| `auth/` | Login, registration, and logout source |
-| `restaurant/` | Restaurant owner dashboard source |
-| `courier/` | Courier dashboard source |
-| Root route files (`index.php`, `orders.php`, etc.) | Small compatibility entry points that keep the existing XAMPP URLs working |
-| `admin/` | Admin dashboard, users, applications, orders, reports, CSV exports |
-| `assets/` | Shared responsive styling and small browser interactions |
-| `tests/` | Database/service tests, test fixtures, HTTP smoke workflow |
-| `docs/` | Initial audit, completion report, and manual QA checklist |
-| `markdown.md` | Quick cross-device handoff summary, kept at the project root |
-| `legacy/` | Original unused stylesheet demo retained for reference |
+| `auth/` | Login, registration, and logout implementation |
+| `customer/` | Storefront, restaurant details, cart/checkout, account, and order pages |
+| `restaurant/` | Restaurant owner dashboard |
+| `courier/` | Courier delivery dashboard |
+| `admin/` | Admin dashboard, users, restaurants, orders, and reports |
+| `includes/` | Shared PHP functions and database connection |
+| `assets/` | Site CSS and JavaScript |
+| `uploads/` | Restaurant menu images uploaded through the app |
+| `tests/` | Automated checks and isolated test fixtures |
+| `schema.sql` | Database setup and starter content for `food_products` |
 
-The root PHP files intentionally stay as thin route wrappers. This keeps old bookmarks and internal links functional while the editable implementation is separated into feature folders.
+The root PHP files such as `index.php`, `login.php`, and `orders.php` are short route wrappers. Edit the matching implementation in its feature folder.
+
+
+## Workflow references
+
+MealDash uses established food-delivery patterns: customers sign in before checkout, menus show stock and availability, merchants keep one queue for new and in-progress orders, and a customer can track a courier after assignment. Reference material: [Uber Eats customer ordering](https://help.uber.com/en/ubereats/restaurants/article/how-do-i-order-uber-eats----?nodeId=509d1b2f-087c-4dac-9e94-6ab248e87491), [Uber merchant order workflow](https://help.uber.com/en-GB/merchants-and-restaurants/article/uber-eats-orders-user-guide?nodeId=cf66954d-a1c7-4148-a011-3c2bee00a6ad), and [Uber food safety and packaging recommendations](https://help.uber.com/en/merchants-and-restaurants/article/health-and-food-safety-tips?nodeId=ddceaadd-0437-455d-b109-48e9bcba7414).

@@ -1,5 +1,6 @@
 <?php
 require "../db.php";
+require_once __DIR__ . "/../includes/workflows.php";
 require_role(["Admin"]);
 $users = (int) $conn->query("SELECT COUNT(*) n FROM users")->fetch_assoc()["n"];
 $customers = (int) $conn
@@ -72,6 +73,7 @@ $activity = $conn->query(
 $msg = take_flash();
 page_start("Platform overview", "admin");
 ?>
+<?php role_workflow_panel("Admin"); ?>
 <section class="dashboard-hero"><div class="row"><div><p class="eyebrow">MEALDASH AT A GLANCE</p><h2>Welcome to platform management.</h2><p>Live totals from your current orders, accounts and restaurant applications.</p></div><a class="button" href="restaurants.php"><?= $applicants ?> restaurant applications</a></div></section><?php if (
      $msg
  ): ?><div class="flash flash-success" role="status"><?= h(

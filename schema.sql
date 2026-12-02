@@ -307,9 +307,10 @@ CREATE TABLE IF NOT EXISTS orders (
     subtotal DECIMAL(10, 2) NOT NULL,
     delivery_fee DECIMAL(10, 2) NOT NULL DEFAULT 0,
     total DECIMAL(10, 2) NOT NULL,
-    payment_method ENUM('Cash', 'Sandbox') NOT NULL DEFAULT 'Cash',
+    payment_method ENUM('Cash', 'VNPAY', 'Sandbox') NOT NULL DEFAULT 'Cash',
     payment_status ENUM(
         'Pending',
+        'Paid',
         'Sandbox approved',
         'Failed',
         'Cash due'
@@ -326,6 +327,29 @@ CREATE TABLE IF NOT EXISTS orders (
     FOREIGN KEY (driver_id) REFERENCES users (UserID) ON DELETE SET NULL,
     INDEX idx_orders_customer (customer_id, created_at),
     INDEX idx_orders_status (status)
+) ENGINE = InnoDB;
+
+ALTER TABLE orders
+    MODIFY COLUMN payment_method ENUM('Cash', 'VNPAY', 'Sandbox') NOT NULL DEFAULT 'Cash',
+    MODIFY COLUMN payment_status ENUM('Pending', 'Paid', 'Sandbox approved', 'Failed', 'Cash due', 'Refund pending') NOT NULL DEFAULT 'Pending';
+
+CREATE TABLE IF NOT EXISTS payment_transactions (
+    id BIGINT AUTO_INCREMENT PRIMARY KEY,
+    order_id BIGINT NOT NULL,
+    provider ENUM('VNPAY') NOT NULL DEFAULT 'VNPAY',
+    txn_ref VARCHAR(100) NOT NULL UNIQUE,
+    amount BIGINT NOT NULL,
+    status ENUM('Initiated', 'Paid', 'Failed') NOT NULL DEFAULT 'Initiated',
+    provider_transaction_no VARCHAR(50) NULL,
+    response_code VARCHAR(10) NULL,
+    transaction_status VARCHAR(10) NULL,
+    bank_code VARCHAR(30) NULL,
+    pay_date VARCHAR(20) NULL,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    FOREIGN KEY (order_id) REFERENCES orders (id) ON DELETE CASCADE,
+    INDEX idx_payment_order (order_id, created_at),
+    UNIQUE KEY uq_payment_provider_transaction (provider, provider_transaction_no)
 ) ENGINE = InnoDB;
 
 SET
@@ -456,9 +480,25 @@ CREATE TABLE IF NOT EXISTS order_items (
     item_name VARCHAR(140) NOT NULL,
     unit_price DECIMAL(10, 2) NOT NULL,
     quantity INT NOT NULL,
+    item_preferences VARCHAR(500) NULL,
     FOREIGN KEY (order_id) REFERENCES orders (id) ON DELETE CASCADE,
     FOREIGN KEY (menu_item_id) REFERENCES menu_items (id) ON DELETE SET NULL
 ) ENGINE = InnoDB;
+
+SET @q = (
+    SELECT IF(
+        COUNT(*) = 0,
+        'ALTER TABLE order_items ADD COLUMN item_preferences VARCHAR(500) NULL',
+        'SELECT 1'
+    )
+    FROM information_schema.COLUMNS
+    WHERE TABLE_SCHEMA = DATABASE ()
+        AND TABLE_NAME = 'order_items'
+        AND COLUMN_NAME = 'item_preferences'
+);
+PREPARE s FROM @q;
+EXECUTE s;
+DEALLOCATE PREPARE s;
 
 CREATE TABLE IF NOT EXISTS order_status_history (
     id BIGINT AUTO_INCREMENT PRIMARY KEY,
@@ -486,11 +526,27 @@ CREATE TABLE IF NOT EXISTS cart_items (
     user_id INT NOT NULL,
     menu_item_id INT NOT NULL,
     quantity INT NOT NULL DEFAULT 1,
+    item_preferences VARCHAR(500) NULL,
     added_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
     PRIMARY KEY (user_id, menu_item_id),
     FOREIGN KEY (user_id) REFERENCES users (UserID) ON DELETE CASCADE,
     FOREIGN KEY (menu_item_id) REFERENCES menu_items (id) ON DELETE CASCADE
 ) ENGINE = InnoDB;
+
+SET @q = (
+    SELECT IF(
+        COUNT(*) = 0,
+        'ALTER TABLE cart_items ADD COLUMN item_preferences VARCHAR(500) NULL',
+        'SELECT 1'
+    )
+    FROM information_schema.COLUMNS
+    WHERE TABLE_SCHEMA = DATABASE ()
+        AND TABLE_NAME = 'cart_items'
+        AND COLUMN_NAME = 'item_preferences'
+);
+PREPARE s FROM @q;
+EXECUTE s;
+DEALLOCATE PREPARE s;
 
 CREATE TABLE IF NOT EXISTS favorites (
     user_id INT NOT NULL,
@@ -690,3 +746,75 @@ WHERE
             m.restaurant_id = r.id
             AND m.name = 'Margherita pizza'
     );
+
+-- Additional demo restaurants and menus. Seeds are idempotent and never replace owner data.
+INSERT INTO restaurants (name,description,cuisine,address,delivery_fee,image_url,is_open,approval_status) SELECT 'Lantern Noodle House','Slow-simmered Vietnamese noodle soups and wok favorites.','Vietnamese','District 5',18000,'https://images.unsplash.com/photo-1569718212165-3a8278d5f624?w=900',1,'Approved' WHERE NOT EXISTS (SELECT 1 FROM restaurants WHERE name='Lantern Noodle House');INSERT INTO restaurants (name,description,cuisine,address,delivery_fee,image_url,is_open,approval_status) SELECT 'Lotus Garden Kitchen','Bright, balanced bowls, salads and fresh juices.','Healthy','District 2',16000,'https://images.unsplash.com/photo-1512621776951-a57141f2eefd?w=900',1,'Approved' WHERE NOT EXISTS (SELECT 1 FROM restaurants WHERE name='Lotus Garden Kitchen');INSERT INTO restaurants (name,description,cuisine,address,delivery_fee,image_url,is_open,approval_status) SELECT 'Street Burger Co.','Smash burgers, crispy chicken and loaded sides.','Burgers','District 10',18000,'https://images.unsplash.com/photo-1568901346375-23c9450c58cd?w=900',1,'Approved' WHERE NOT EXISTS (SELECT 1 FROM restaurants WHERE name='Street Burger Co.');INSERT INTO restaurants (name,description,cuisine,address,delivery_fee,image_url,is_open,approval_status) SELECT 'Sweet Corner Cafe','Small-batch desserts, coffee and afternoon treats.','Desserts','District 3',15000,'https://images.unsplash.com/photo-1551024506-0bccd828d307?w=900',1,'Approved' WHERE NOT EXISTS (SELECT 1 FROM restaurants WHERE name='Sweet Corner Cafe');
+INSERT INTO menu_items (restaurant_id,category_id,name,description,price,stock,image_url)
+SELECT r.id,c.id,seed.item_name,seed.description,seed.price,30,CONCAT('https://images.unsplash.com/',seed.image_id,'?w=700') FROM (SELECT 'Saigon Kitchen' restaurant_name,'Beef pho' item_name,'Aromatic beef broth, rice noodles, herbs and sliced beef.' description,79000 price,'popular' category_slug,'photo-1569718212165-3a8278d5f624' image_id
+UNION ALL
+SELECT 'Saigon Kitchen' restaurant_name,'Chicken pho' item_name,'Ginger chicken broth, rice noodles and fresh herbs.' description,69000 price,'asian' category_slug,'photo-1569058242253-92a9c755a0ec' image_id
+UNION ALL
+SELECT 'Saigon Kitchen' restaurant_name,'Banh mi pork baguette' item_name,'Crisp baguette with grilled pork, pickles and cilantro.' description,45000 price,'popular' category_slug,'photo-1601050690597-df0568f70950' image_id
+UNION ALL
+SELECT 'Saigon Kitchen' restaurant_name,'Fresh spring rolls' item_name,'Rice paper rolls with shrimp, greens and peanut dip.' description,49000 price,'healthy' category_slug,'photo-1547592180-85f173990554' image_id
+UNION ALL
+SELECT 'Saigon Kitchen' restaurant_name,'Vietnamese iced coffee' item_name,'Strong Vietnamese coffee served over ice with milk.' description,35000 price,'desserts' category_slug,'photo-1461023058943-07fcbe16d735' image_id
+UNION ALL
+SELECT 'Little Oven Pizza' restaurant_name,'Pepperoni pizza' item_name,'Stone-baked pizza with mozzarella and pepperoni.' description,149000 price,'pizza' category_slug,'photo-1628840042765-356cda07504e' image_id
+UNION ALL
+SELECT 'Little Oven Pizza' restaurant_name,'BBQ chicken pizza' item_name,'Roast chicken, barbecue sauce, onion and mozzarella.' description,155000 price,'pizza' category_slug,'photo-1513104890138-7c749659a591' image_id
+UNION ALL
+SELECT 'Little Oven Pizza' restaurant_name,'Four cheese pizza' item_name,'Mozzarella, parmesan, gorgonzola and ricotta.' description,159000 price,'pizza' category_slug,'photo-1574071318508-1cdbab80d002' image_id
+UNION ALL
+SELECT 'Little Oven Pizza' restaurant_name,'Garlic bread' item_name,'Toasted bread with garlic butter and herbs.' description,49000 price,'popular' category_slug,'photo-1619531040576-f9416740661b' image_id
+UNION ALL
+SELECT 'Little Oven Pizza' restaurant_name,'Chocolate brownie' item_name,'Warm chocolate brownie with a crisp top.' description,45000 price,'desserts' category_slug,'photo-1606313564200-e75d5e30476c' image_id
+UNION ALL
+SELECT 'Lantern Noodle House' restaurant_name,'Bun bo Hue' item_name,'Spicy beef and pork noodle soup with lemongrass.' description,79000 price,'asian' category_slug,'photo-1569718212165-3a8278d5f624' image_id
+UNION ALL
+SELECT 'Lantern Noodle House' restaurant_name,'Wok garlic noodles' item_name,'Egg noodles tossed with garlic, greens and soy.' description,69000 price,'asian' category_slug,'photo-1569718212165-3a8278d5f624' image_id
+UNION ALL
+SELECT 'Lantern Noodle House' restaurant_name,'Pork and chive dumplings' item_name,'Pan-seared dumplings with ginger dipping sauce.' description,59000 price,'popular' category_slug,'photo-1563245372-f21724e3856d' image_id
+UNION ALL
+SELECT 'Lantern Noodle House' restaurant_name,'Chicken fried rice' item_name,'Wok-fried rice with chicken, egg and vegetables.' description,65000 price,'asian' category_slug,'photo-1603133872878-684f208fb84b' image_id
+UNION ALL
+SELECT 'Lantern Noodle House' restaurant_name,'Vegetable ramen' item_name,'Miso broth, noodles, mushrooms and seasonal greens.' description,85000 price,'healthy' category_slug,'photo-1569718212165-3a8278d5f624' image_id
+UNION ALL
+SELECT 'Lantern Noodle House' restaurant_name,'Crispy spring rolls' item_name,'Golden vegetable rolls with sweet chili dip.' description,45000 price,'popular' category_slug,'photo-1547592180-85f173990554' image_id
+UNION ALL
+SELECT 'Lotus Garden Kitchen' restaurant_name,'Grilled salmon salad' item_name,'Salmon, greens, avocado and citrus dressing.' description,129000 price,'healthy' category_slug,'photo-1512621776951-a57141f2eefd' image_id
+UNION ALL
+SELECT 'Lotus Garden Kitchen' restaurant_name,'Tofu grain bowl' item_name,'Brown rice, tofu, broccoli and sesame dressing.' description,89000 price,'healthy' category_slug,'photo-1512621776951-a57141f2eefd' image_id
+UNION ALL
+SELECT 'Lotus Garden Kitchen' restaurant_name,'Quinoa avocado bowl' item_name,'Quinoa, avocado, tomato and lemon herb sauce.' description,95000 price,'healthy' category_slug,'photo-1512621776951-a57141f2eefd' image_id
+UNION ALL
+SELECT 'Lotus Garden Kitchen' restaurant_name,'Roasted pumpkin salad' item_name,'Roasted pumpkin, greens, seeds and feta.' description,79000 price,'healthy' category_slug,'photo-1512621776951-a57141f2eefd' image_id
+UNION ALL
+SELECT 'Lotus Garden Kitchen' restaurant_name,'Mango green smoothie' item_name,'Mango, spinach, banana and oat milk.' description,55000 price,'healthy' category_slug,'photo-1505252585461-04db1eb84625' image_id
+UNION ALL
+SELECT 'Lotus Garden Kitchen' restaurant_name,'Chicken lemongrass bowl' item_name,'Lemongrass chicken, rice and crunchy vegetables.' description,99000 price,'popular' category_slug,'photo-1512621776951-a57141f2eefd' image_id
+UNION ALL
+SELECT 'Street Burger Co.' restaurant_name,'Classic smash burger' item_name,'Beef patty, cheddar, lettuce and house sauce.' description,89000 price,'burgers' category_slug,'photo-1568901346375-23c9450c58cd' image_id
+UNION ALL
+SELECT 'Street Burger Co.' restaurant_name,'Double cheese burger' item_name,'Two smashed beef patties with double cheddar.' description,119000 price,'burgers' category_slug,'photo-1550547660-d9450f859349' image_id
+UNION ALL
+SELECT 'Street Burger Co.' restaurant_name,'Crispy chicken burger' item_name,'Crispy chicken, slaw and pepper mayo.' description,99000 price,'burgers' category_slug,'photo-1606755962773-d324e0a13086' image_id
+UNION ALL
+SELECT 'Street Burger Co.' restaurant_name,'Mushroom Swiss burger' item_name,'Beef, sauteed mushrooms and Swiss cheese.' description,109000 price,'burgers' category_slug,'photo-1550547660-d9450f859349' image_id
+UNION ALL
+SELECT 'Street Burger Co.' restaurant_name,'Loaded cheese fries' item_name,'Crispy fries with cheese sauce and spring onion.' description,59000 price,'popular' category_slug,'photo-1573080496219-bb080dd4f877' image_id
+UNION ALL
+SELECT 'Street Burger Co.' restaurant_name,'Onion rings' item_name,'Golden battered onion rings with ranch dip.' description,49000 price,'popular' category_slug,'photo-1639024471283-03518883512d' image_id
+UNION ALL
+SELECT 'Sweet Corner Cafe' restaurant_name,'Classic tiramisu' item_name,'Espresso-soaked sponge layered with mascarpone.' description,69000 price,'desserts' category_slug,'photo-1571877227200-a0d98ea607e9' image_id
+UNION ALL
+SELECT 'Sweet Corner Cafe' restaurant_name,'New York cheesecake' item_name,'Creamy baked cheesecake with berry sauce.' description,75000 price,'desserts' category_slug,'photo-1533134242443-d4fd215305ad' image_id
+UNION ALL
+SELECT 'Sweet Corner Cafe' restaurant_name,'Fudge brownie' item_name,'Rich chocolate brownie baked in small batches.' description,49000 price,'desserts' category_slug,'photo-1606313564200-e75d5e30476c' image_id
+UNION ALL
+SELECT 'Sweet Corner Cafe' restaurant_name,'Mango sticky rice' item_name,'Sweet coconut rice with fresh ripe mango.' description,65000 price,'desserts' category_slug,'photo-1563805042-7684c019e1cb' image_id
+UNION ALL
+SELECT 'Sweet Corner Cafe' restaurant_name,'Raspberry macarons' item_name,'Almond meringue shells with raspberry filling.' description,59000 price,'desserts' category_slug,'photo-1558326567-98ae2405596b' image_id
+UNION ALL
+SELECT 'Sweet Corner Cafe' restaurant_name,'Vanilla iced latte' item_name,'Double espresso, milk and vanilla over ice.' description,55000 price,'popular' category_slug,'photo-1461023058943-07fcbe16d735' image_id
+) AS seed JOIN restaurants r ON r.name=seed.restaurant_name JOIN categories c ON c.slug=seed.category_slug WHERE NOT EXISTS (SELECT 1 FROM menu_items m WHERE m.restaurant_id=r.id AND m.name=seed.item_name);

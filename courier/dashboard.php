@@ -1,5 +1,6 @@
 <?php
 require dirname(__DIR__) . "/includes/db.php";
+require_once dirname(__DIR__) . "/includes/workflows.php";
 require_role(["Driver"]);
 $me = user();
 if ($_SERVER["REQUEST_METHOD"] === "POST") {
@@ -96,8 +97,9 @@ $jobs = $s->get_result();
 $message = take_flash();
 page_start("Courier deliveries", "courier");
 ?>
+<?php role_workflow_panel("Driver"); ?>
 <section class="dashboard-hero"><h2>Make every delivery count.</h2><p>Claim a ready order, keep the customer updated and finish safely.</p></section><div class="stats-grid"><div class="stat-card"><span class="stat-icon">◎</span><div class="stat-label">Available now</div><div class="stat-value"><?= $available ?></div></div><div class="stat-card"><span class="stat-icon">↗</span><div class="stat-label">Assigned</div><div class="stat-value"><?= $assigned ?></div></div><div class="stat-card"><span class="stat-icon">↻</span><div class="stat-label">Active deliveries</div><div class="stat-value"><?= $active ?></div></div><div class="stat-card"><span class="stat-icon">✓</span><div class="stat-label">Completed</div><div class="stat-value"><?= $completed ?></div></div></div><p class="help-text">Earnings are not calculated in this version because a courier pay rate has not been defined.</p>
-<section class="section"><div class="section-heading"><div><p class="eyebrow">YOUR WORK QUEUE</p><h2>Delivery opportunities & assignments</h2></div><a href="account.php">Edit profile →</a></div><?php
+<section class="section" id="deliveries"><div class="section-heading"><div><p class="eyebrow">YOUR WORK QUEUE</p><h2>Delivery opportunities & assignments</h2></div><a href="account.php">Edit profile →</a></div><?php
 if ($message): ?><div class="flash flash-success" role="status"><?= h(
     $message["message"],
 ) ?></div><?php endif;
@@ -155,11 +157,9 @@ if (
     "id"
 ] ?>"><button class="button delivery-action" name="deliver" data-confirm="Mark this delivery complete?">Complete delivery</button></form><button class="button button-quiet" type="button" data-location-order="<?= $o[
     "id"
-] ?>">Update my location</button><p class="small muted">Location sharing is manual; this page does not send background updates.</p><form method="post" id="gps-<?= $o[
+] ?>">Start live GPS sharing</button><p class="small muted" data-order-gps-status="<?= $o[
     "id"
-] ?>" hidden><?php csrf_field(); ?><input type="hidden" name="location" value="1"><input type="hidden" name="order_id" value="<?= $o[
-    "id"
-] ?>"><input type="hidden" name="latitude"><input type="hidden" name="longitude"></form><?php
+] ?>">GPS sharing runs only while you choose to share on this page.</p><?php
 elseif (
     $o["status"] === "Delivered"
 ): ?><p class="badge badge-good">Delivered</p><?php endif;
@@ -171,5 +171,38 @@ if (
 ) ?></p><?php endif;
 ?></div></div></article><?php
 endwhile; ?></div><?php endif;
-?></section><section class="panel"><h2>Location permission</h2><p class="muted">MealDash asks for location only when you press “Update my location.” If you deny access or GPS is unavailable, you can continue the delivery without a location update.</p><p class="small" role="status" data-gps-status></p></section>
-<script>document.querySelectorAll('[data-location-order]').forEach(button=>button.addEventListener('click',()=>{const status=document.querySelector('[data-gps-status]');if(!navigator.geolocation){status.textContent='This browser does not provide location services.';return;}status.textContent='Requesting your current location…';navigator.geolocation.getCurrentPosition(position=>{const form=document.getElementById('gps-'+button.dataset.locationOrder);form.elements.latitude.value=position.coords.latitude;form.elements.longitude.value=position.coords.longitude;form.requestSubmit();},error=>{status.textContent=error.code===1?'Location permission was denied. You can continue without sharing it.':'Could not get a location fix. Try again outdoors or continue without one.';},{enableHighAccuracy:true,timeout:12000,maximumAge:30000});}));</script><?php page_end();
+?></section><section class="panel"><h2>Live location sharing</h2><p class="muted">Choose Start to share GPS while this page is open and the delivery is active. Stop sharing at any time. HTTPS is required outside localhost.</p></section>
+<script>
+document.querySelectorAll('[data-location-order]').forEach(button => {
+    let watcher = null;
+    let lastSent = 0;
+    const status = document.querySelector('[data-order-gps-status="' + button.dataset.locationOrder + '"]');
+    button.addEventListener('click', () => {
+        if (watcher !== null) {
+            navigator.geolocation.clearWatch(watcher);
+            watcher = null;
+            button.textContent = 'Start live GPS sharing';
+            status.textContent = 'GPS sharing stopped.';
+            return;
+        }
+        if (!navigator.geolocation) { status.textContent = 'This browser does not provide location services.'; return; }
+        button.textContent = 'Stop GPS sharing';
+        status.textContent = 'Requesting location permission…';
+        watcher = navigator.geolocation.watchPosition(async position => {
+            if (Date.now() - lastSent < 10000) return;
+            lastSent = Date.now();
+            const body = new URLSearchParams({csrf: '<?= h(csrf_token()) ?>', order_id: button.dataset.locationOrder, latitude: position.coords.latitude, longitude: position.coords.longitude});
+            try {
+                const response = await fetch('delivery_location.php', {method:'POST', headers:{'Content-Type':'application/x-www-form-urlencoded','Accept':'application/json'}, body:body, cache:'no-store'});
+                const result = await response.json();
+                status.textContent = result.ok ? 'Live GPS updated at ' + new Date().toLocaleTimeString() + '.' : result.message;
+            } catch (_) { status.textContent = 'Connection lost; the next GPS reading will retry.'; }
+        }, error => {
+            status.textContent = error.code === 1 ? 'Location permission was denied.' : 'Could not get a location fix.';
+            if (watcher !== null) navigator.geolocation.clearWatch(watcher);
+            watcher = null;
+            button.textContent = 'Start live GPS sharing';
+        }, {enableHighAccuracy:true, timeout:15000, maximumAge:5000});
+    });
+});
+</script><?php page_end();

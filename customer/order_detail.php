@@ -129,7 +129,7 @@ page_start("Order #" . $id);
     $item["item_name"],
 ) ?></strong><div class="muted small">Qty <?= $item["quantity"] ?> · <?= money(
      $item["unit_price"],
- ) ?> each</div></div></div><strong><?= money(
+ ) ?> each</div><?php if (!empty($item["item_preferences"])): ?><div class="small">Preferences: <?= h($item["item_preferences"]) ?></div><?php endif; ?></div></div><strong><?= money(
      (float) $item["unit_price"] * $item["quantity"],
  ) ?></strong></div><?php endwhile; ?><div class="row" style="margin-top:14px"><span>Subtotal</span><strong><?= money(
     $order["subtotal"],
@@ -157,21 +157,41 @@ page_start("Order #" . $id);
         ? " · " . h($order["driver_phone"])
         : "") ?></p><?php if (
     $location
-): ?><p class="small muted">Last location update: <?= h(
+): ?><p class="small muted" id="location-updated" data-recorded="<?= h($location["recorded_at"]) ?>">Last location update: <?= h(
     $location["recorded_at"],
-) ?></p><a class="button button-sm" target="_blank" rel="noopener" href="https://www.google.com/maps?q=<?= urlencode(
+) ?></p><a class="button button-sm" id="location-map" target="_blank" rel="noopener" href="https://www.google.com/maps?q=<?= urlencode(
     $location["latitude"] . "," . $location["longitude"],
-) ?>">View latest courier location</a><?php else: ?><p class="muted">No courier location has been shared yet.</p><?php endif;else: ?><p class="muted">A courier has not been assigned yet. Location tracking will appear when available.</p><?php endif; ?></section></div>
+) ?>">View latest courier location</a><p class="small muted">This page refreshes courier GPS while the delivery is active.</p><?php else: ?><p class="muted" id="location-updated">Waiting for courier GPS. This page checks for updates every 10 seconds.</p><a class="button button-sm" id="location-map" hidden target="_blank" rel="noopener">View latest courier location</a><?php endif;else: ?><p class="muted">A courier has not been assigned yet. Location tracking will appear when available.</p><?php endif; ?></section></div>
 <?php
 if (
     $role === "Customer" &&
     $current === "Placed"
-): ?><section class="panel"><h2>Need to cancel?</h2><p class="muted">You can cancel before the restaurant accepts your order.</p><form method="post"><?php csrf_field(); ?><div class="field-wrap"><label for="reason">Reason</label><input class="input" id="reason" name="reason" minlength="3" maxlength="255" required></div><button class="button button-danger" data-confirm="Cancel this order? Stock will be returned to the restaurant." name="cancel_order">Cancel order</button></form></section><?php endif;
+): ?><section class="panel"><h2>Need to cancel?</h2><p class="muted">You can cancel before the restaurant accepts your order.</p><form method="post"><?php csrf_field(); ?><div class="field-wrap"><label for="reason">Reason</label><input class="input" id="reason" name="reason" minlength="5" maxlength="255" required></div><button class="button button-danger" data-confirm="Cancel this order? Stock will be returned to the restaurant." name="cancel_order">Cancel order</button></form></section><?php endif;
 if (
     $current === "Delivered" &&
     $role === "Customer"
 ): ?><p><a class="button" href="restaurant_detail.php?id=<?= $order[
     "restaurant_id"
 ] ?>#reviews">Leave a review</a></p><?php endif;
+if ($role === "Customer" && $order["driver_id"] && in_array($current, ["Picked up", "On the way"], true)): ?><script>
+(() => {
+    const endpoint = <?= json_encode("delivery_location.php?order_id=" . $id) ?>;
+    const updated = document.getElementById("location-updated");
+    const map = document.getElementById("location-map");
+    const poll = async () => {
+        try {
+            const response = await fetch(endpoint, {cache:"no-store"});
+            if (!response.ok) return;
+            const location = await response.json();
+            if (!location.latitude || !location.longitude) return;
+            map.href = "https://www.google.com/maps?q=" + encodeURIComponent(location.latitude + "," + location.longitude);
+            map.hidden = false;
+            updated.textContent = "Courier location updated: " + location.recorded_at;
+        } catch (_) { /* Try again on the next poll. */ }
+    };
+    poll();
+    window.setInterval(poll, 10000);
+})();
+</script><?php endif;
 page_end();
 

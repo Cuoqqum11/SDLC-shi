@@ -1,5 +1,6 @@
 <?php
 require dirname(__DIR__) . "/includes/db.php";
+require_once dirname(__DIR__) . "/includes/workflows.php";
 require_role(["Restaurant"]);
 $me = user();
 $s = $conn->prepare(
@@ -199,7 +200,7 @@ if ($_SERVER["REQUEST_METHOD"] === "POST") {
 }
 $rid = (int) $restaurant["id"];
 $s = $conn->prepare(
-    "SELECT COUNT(*) total,SUM(status='Placed') pending,SUM(status IN ('Accepted','Preparing')) preparing,SUM(status='Delivered') completed,COALESCE(SUM(CASE WHEN status='Delivered' THEN total ELSE 0 END),0) revenue FROM orders WHERE restaurant_id=?",
+    "SELECT COUNT(*) total,SUM(status='Placed') pending,SUM(status IN ('Accepted','Preparing')) preparing,SUM(status='Delivered') completed,COALESCE(SUM(CASE WHEN status='Delivered' THEN total ELSE 0 END),0) revenue FROM orders WHERE restaurant_id=? AND (payment_method<>'VNPAY' OR payment_status IN ('Paid','Refund pending'))",
 );
 $s->bind_param("i", $rid);
 $s->execute();
@@ -211,11 +212,21 @@ $s->bind_param("i", $rid);
 $s->execute();
 $lowStock = (int) $s->get_result()->fetch_assoc()["low_stock"];
 $s = $conn->prepare(
-    'SELECT m.id,m.name,m.price,SUM(oi.quantity) sold FROM order_items oi JOIN menu_items m ON m.id=oi.menu_item_id JOIN orders o ON o.id=oi.order_id WHERE m.restaurant_id=? AND o.status<>\'Cancelled\' GROUP BY m.id ORDER BY sold DESC LIMIT 5',
+    'SELECT m.id,m.name,m.price,SUM(oi.quantity) sold FROM order_items oi JOIN menu_items m ON m.id=oi.menu_item_id JOIN orders o ON o.id=oi.order_id WHERE m.restaurant_id=? AND o.status<>\'Cancelled\' AND (o.payment_method<>\'VNPAY\' OR o.payment_status IN (\'Paid\',\'Refund pending\')) GROUP BY m.id ORDER BY sold DESC LIMIT 5',
 );
 $s->bind_param("i", $rid);
 $s->execute();
 $best = $s->get_result();
+$salesDays = [];
+$s = $conn->prepare(
+    "SELECT DATE(created_at) sales_day,COUNT(*) orders_count,COALESCE(SUM(total),0) revenue FROM orders WHERE restaurant_id=? AND status='Delivered' AND created_at>=CURRENT_DATE - INTERVAL 6 DAY AND (payment_method<>'VNPAY' OR payment_status IN ('Paid','Refund pending')) GROUP BY DATE(created_at) ORDER BY sales_day",
+);
+$s->bind_param("i", $rid);
+$s->execute();
+$dailySales = $s->get_result();
+while ($day = $dailySales->fetch_assoc()) {
+    $salesDays[$day["sales_day"]] = $day;
+}
 $s = $conn->prepare(
     "SELECT m.*,c.name category FROM menu_items m LEFT JOIN categories c ON c.id=m.category_id WHERE m.restaurant_id=? ORDER BY m.id DESC",
 );
@@ -224,7 +235,7 @@ $s->execute();
 $items = $s->get_result();
 $categories = $conn->query("SELECT id,name FROM categories ORDER BY name");
 $s = $conn->prepare(
-    "SELECT o.*,(SELECT COUNT(*) FROM order_items oi WHERE oi.order_id=o.id) line_count FROM orders o WHERE o.restaurant_id=? ORDER BY FIELD(o.status,'Placed','Accepted','Preparing','Ready for pickup','Picked up','On the way','Delivered','Cancelled'),o.created_at DESC LIMIT 40",
+    "SELECT o.*,(SELECT COUNT(*) FROM order_items oi WHERE oi.order_id=o.id) line_count,(SELECT GROUP_CONCAT(CONCAT(oi.item_name, ': ', oi.item_preferences) SEPARATOR ' | ') FROM order_items oi WHERE oi.order_id=o.id AND oi.item_preferences IS NOT NULL AND oi.item_preferences<>'') item_preferences FROM orders o WHERE o.restaurant_id=? AND (o.payment_method<>'VNPAY' OR o.payment_status IN ('Paid','Refund pending','Failed')) ORDER BY FIELD(o.status,'Placed','Accepted','Preparing','Ready for pickup','Picked up','On the way','Delivered','Cancelled'),o.created_at DESC LIMIT 40",
 );
 $s->bind_param("i", $rid);
 $s->execute();
@@ -233,6 +244,7 @@ $open = restaurant_open_now($restaurant);
 $msg = take_flash();
 page_start("Restaurant overview", "restaurant");
 ?>
+<?php role_workflow_panel("Restaurant"); ?>
 <section class="dashboard-hero"><div class="row"><div><p class="eyebrow">YOUR RESTAURANT</p><h2><?= h(
     $restaurant["name"],
 ) ?></h2><p><?= h($restaurant["cuisine"]) ?> · <?= h(
@@ -257,11 +269,14 @@ if ($error): ?><div class="flash flash-error" role="alert"><?= h(
     "pending"
 ] ?></div></div><div class="stat-card"><span class="stat-icon">♨</span><div class="stat-label">In preparation</div><div class="stat-value"><?= (int) $metrics[
     "preparing"
-] ?></div></div><div class="stat-card"><span class="stat-icon">₫</span><div class="stat-label">Delivered revenue</div><div class="stat-value"><?= money(
+ ] ?></div></div><div class="stat-card"><span class="stat-icon">₫</span><div class="stat-label">Delivered revenue</div><div class="stat-value"><?= money(
     $metrics["revenue"],
 ) ?></div></div></div><div class="row"><p class="badge <?= $lowStock
     ? "badge-warn"
     : "badge-good" ?>"><?= $lowStock ?> low-stock menu items (5 or fewer)</p><a href="account.php">Restaurant owner profile →</a></div>
+<?php
+$maxDailyRevenue = max(1.0, max(array_map(static fn($day) => (float) $day["revenue"], $salesDays ?: [["revenue" => 0]])));
+?><section class="panel section" id="sales-analytics"><div class="section-heading"><div><p class="eyebrow">SALES ANALYTICS</p><h2>Delivered sales · last 7 days</h2></div><a class="button button-sm button-quiet" href="restaurant/export.php">Export delivered sales CSV · 30 days</a></div><div class="stack"><?php for ($offset = 6; $offset >= 0; $offset--): $date = date("Y-m-d", strtotime("-$offset days")); $day = $salesDays[$date] ?? ["orders_count" => 0, "revenue" => 0]; $width = min(100, (int) round((float) $day["revenue"] / $maxDailyRevenue * 100)); ?><div class="row"><span class="small" style="min-width:92px"><?= h(date("D, M j", strtotime($date))) ?></span><div style="flex:1;background:var(--line);border-radius:99px;overflow:hidden;height:12px"><div style="width:<?= $width ?>%;height:100%;background:var(--brand);border-radius:99px"></div></div><span class="small" style="min-width:145px;text-align:right"><?= money($day["revenue"]) ?> · <?= (int) $day["orders_count"] ?> orders</span></div><?php endfor; ?></div></section>
 <section class="section" id="orders"><div class="section-heading"><div><p class="eyebrow">INCOMING & RECENT</p><h2>Order management</h2><p>Advance orders one step at a time. Only assigned couriers can complete delivery.</p></div></div><?php if (
     !$orders->num_rows
 ): ?><div class="empty-state"><strong>Your first order is on its way</strong>New customer orders will appear here.</div><?php else: ?><div class="stack"><?php while (
@@ -286,6 +301,9 @@ if ($error): ?><div class="flash flash-error" role="alert"><?= h(
 if ($o["customer_note"]): ?><p><strong>Note:</strong> <?= h(
     $o["customer_note"],
 ) ?></p><?php endif;
+if ($o["item_preferences"]): ?><p><strong>Dish preferences:</strong> <?= h(
+    $o["item_preferences"],
+) ?></p><?php endif;
 $next = match ($o["status"]) {
     "Placed" => [["Accepted", "Accept order"], ["Cancelled", "Reject order"]],
     "Accepted" => [
@@ -297,7 +315,7 @@ $next = match ($o["status"]) {
 };
 if (
     $next
-): ?><div class="row"><form method="post" class="row"><?php csrf_field(); ?><input type="hidden" name="order_id" value="<?= $o[
+): ?><div class="row"><form method="post" class="row order-status-form"><?php csrf_field(); ?><input type="hidden" name="order_id" value="<?= $o[
     "id"
 ] ?>"><input type="hidden" name="action" value="order_status"><?php if (
     $o["status"] === "Placed" ||
@@ -415,4 +433,16 @@ if (
     "is_open"
 ]
     ? "checked"
-    : "" ?>> Restaurant is accepting orders</label><p class="help-text">Storefront availability also checks opening and closing times.</p><button class="button">Save restaurant details</button></div></div></form></section></section><?php page_end();
+    : "" ?>> Restaurant is accepting orders</label><p class="help-text">Storefront availability also checks opening and closing times.</p><button class="button">Save restaurant details</button></div></div></form></section></section><script>
+document.querySelectorAll(".order-status-form").forEach(form => {
+    const status = form.querySelector("[name=next_status]");
+    const reason = form.querySelector("[name=reason]");
+    if (!status || !reason) return;
+    const updateReasonRule = () => {
+        reason.required = status.value === "Cancelled";
+        reason.minLength = status.value === "Cancelled" ? 5 : 0;
+    };
+    status.addEventListener("change", updateReasonRule);
+    updateReasonRule();
+});
+</script><?php page_end();

@@ -8,6 +8,9 @@ if (!str_contains($dbName, "phase2_")) {
     exit(2);
 }
 require __DIR__ . "/../db.php";
+putenv("VNPAY_TMN_CODE=PHASE2TEST");
+putenv("VNPAY_HASH_SECRET=phase2-test-only-secret");
+require_once __DIR__ . "/../includes/vnpay.php";
 $checks = 0;
 $exitCode = 0;
 $createdOrders = [];
@@ -49,11 +52,13 @@ function make_order(
     int $customer,
     int $restaurant,
     int $menuId,
+    string $paymentMethod = "Cash",
 ): int {
+    $paymentStatus = $paymentMethod === "VNPAY" ? "Pending" : "Cash due";
     $s = $db->prepare(
-        "INSERT INTO orders(customer_id,restaurant_id,status,subtotal,delivery_fee,total,payment_method,payment_status,delivery_address) VALUES(?,?,'Placed',59000,0,59000,'Cash','Cash due','123 Testing Avenue')",
+        "INSERT INTO orders(customer_id,restaurant_id,status,subtotal,delivery_fee,total,payment_method,payment_status,delivery_address) VALUES(?,?,'Placed',59000,0,59000,?,?, '123 Testing Avenue')",
     );
-    $s->bind_param("ii", $customer, $restaurant);
+    $s->bind_param("iiss", $customer, $restaurant, $paymentMethod, $paymentStatus);
     $s->execute();
     $id = $db->insert_id;
     $name = "Smoke test dish";
@@ -72,6 +77,15 @@ function make_order(
     return $id;
 }
 try {
+    $seededMenus = (int) $conn
+        ->query(
+            "SELECT COUNT(*) n FROM restaurants r WHERE r.name IN ('Saigon Kitchen','Little Oven Pizza','Lantern Noodle House','Lotus Garden Kitchen','Street Burger Co.','Sweet Corner Cafe') AND (SELECT COUNT(*) FROM menu_items m WHERE m.restaurant_id=r.id)>=6",
+        )
+        ->fetch_assoc()["n"];
+    check(
+        $seededMenus === 6,
+        "Schema includes six demo restaurants with at least six dishes each",
+    );
     $roles = [];
     foreach ($conn->query("SELECT RoleName,RoleID FROM roles") as $r) {
         $roles[$r["RoleName"]] = (int) $r["RoleID"];
@@ -184,11 +198,34 @@ try {
     $_SESSION["username"] = "test";
     $_SESSION["full_name"] = "Smoke Customer";
     $_SESSION["role"] = "Customer";
+    unset($_SESSION["user_id"]);
+    $_SESSION["cart"] = [
+        $menu => ["quantity" => 1, "restaurant_id" => $restaurant],
+    ];
     check(
-        cart_add($conn, $menu, 1),
+        !cart_add($conn, $menu, 1) && count(current_cart($conn)) === 0,
+        "Guest cannot add food or read a guest cart",
+    );
+    unset($_SESSION["cart"]);
+    $_SESSION["user_id"] = $customer;
+    check(
+        cart_add($conn, $menu, 4),
         "Customer can add available food to persistent cart",
     );
-    check(cart_set($conn, $menu, 3), "Customer can update cart quantity");
+    check(
+        (current_cart($conn)[$menu]["quantity"] ?? 0) === 4,
+        "Customer can add a chosen quantity of one dish",
+    );
+    check(
+        !cart_add($conn, $menu, 7) &&
+            (current_cart($conn)[$menu]["quantity"] ?? 0) === 4,
+        "Cart cannot exceed available stock",
+    );
+    check(cart_set($conn, $menu, 3, "Extra chili"), "Customer can update quantity and dish preferences");
+    check(
+        (current_cart($conn)[$menu]["item_preferences"] ?? "") === "Extra chili",
+        "Dish preferences persist in the customer cart",
+    );
     check(
         !cart_add($conn, $secondMenu, 1),
         "Cart rejects items from another restaurant",
@@ -213,6 +250,17 @@ try {
             "wrong account",
         ),
         'Customer cannot cancel another customer\'s order',
+    );
+    check(
+        !transition_order(
+            $conn,
+            $cancelOrder,
+            $customer,
+            "Customer",
+            "Cancelled",
+            "no",
+        ),
+        "Cancellation requires a meaningful reason",
     );
     check(
         transition_order(
@@ -243,6 +291,78 @@ try {
         ),
         "Terminal order cannot be cancelled twice",
     );
+    $vnpayOrder = make_order($conn, $customer, $restaurant, $menu, "VNPAY");
+    $createdOrders[] = $vnpayOrder;
+    $txnRef = "TEST" . $vnpayOrder . strtoupper(bin2hex(random_bytes(3)));
+    $amount = 5900000;
+    $s = $conn->prepare("INSERT INTO payment_transactions(order_id,txn_ref,amount) VALUES(?,?,?)");
+    $s->bind_param("isi", $vnpayOrder, $txnRef, $amount);
+    $s->execute();
+    check(
+        !transition_order($conn, $vnpayOrder, $owner, "Restaurant", "Accepted"),
+        "Restaurant cannot accept an unpaid VNPay order",
+    );
+    $callback = [
+        "vnp_TmnCode" => "PHASE2TEST",
+        "vnp_TxnRef" => $txnRef,
+        "vnp_Amount" => (string) $amount,
+        "vnp_ResponseCode" => "00",
+        "vnp_TransactionStatus" => "00",
+        "vnp_TransactionNo" => "TESTTXN" . $vnpayOrder,
+        "vnp_BankCode" => "VNPAYQR",
+        "vnp_PayDate" => "20261202120000",
+    ];
+    $callback["vnp_SecureHash"] = vnpay_signature($callback);
+    $callbackResult = vnpay_process_callback($conn, $callback);
+    $paidStatus = $conn->query("SELECT payment_status FROM orders WHERE id=$vnpayOrder")->fetch_assoc()["payment_status"];
+    check(
+        $callbackResult["code"] === "00" && $paidStatus === "Paid",
+        "Signed VNPay success callback marks its order paid",
+    );
+    check(
+        vnpay_process_callback($conn, $callback)["code"] === "00",
+        "Repeated VNPay callback is idempotent",
+    );
+    $callback["vnp_Amount"] = (string) ($amount + 100);
+    $callback["vnp_SecureHash"] = vnpay_signature($callback);
+    check(
+        vnpay_process_callback($conn, $callback)["code"] === "04",
+        "VNPay callback rejects a mismatched amount",
+    );
+    $stockBeforeDecline = (int) $conn
+        ->query("SELECT stock FROM menu_items WHERE id=$menu")
+        ->fetch_assoc()["stock"];
+    $failedOrder = make_order($conn, $customer, $restaurant, $menu, "VNPAY");
+    $createdOrders[] = $failedOrder;
+    $failedRef = "FAIL" . $failedOrder . strtoupper(bin2hex(random_bytes(3)));
+    $s = $conn->prepare("INSERT INTO payment_transactions(order_id,txn_ref,amount) VALUES(?,?,?)");
+    $s->bind_param("isi", $failedOrder, $failedRef, $amount);
+    $s->execute();
+    $failedCallback = [
+        "vnp_TmnCode" => "PHASE2TEST",
+        "vnp_TxnRef" => $failedRef,
+        "vnp_Amount" => (string) $amount,
+        "vnp_ResponseCode" => "24",
+        "vnp_TransactionStatus" => "02",
+        "vnp_TransactionNo" => "",
+    ];
+    $failedCallback["vnp_SecureHash"] = vnpay_signature($failedCallback);
+    vnpay_process_callback($conn, $failedCallback);
+    $failedOrderState = $conn->query("SELECT status,payment_status FROM orders WHERE id=$failedOrder")->fetch_assoc();
+    $stockAfterDecline = (int) $conn
+        ->query("SELECT stock FROM menu_items WHERE id=$menu")
+        ->fetch_assoc()["stock"];
+    check(
+        $failedOrderState["status"] === "Cancelled" &&
+            $failedOrderState["payment_status"] === "Failed" &&
+            $stockAfterDecline === $stockBeforeDecline,
+        "Declined VNPay payment cancels its order and restores stock",
+    );
+    vnpay_process_callback($conn, $failedCallback);
+    $stockAfterRetry = (int) $conn
+        ->query("SELECT stock FROM menu_items WHERE id=$menu")
+        ->fetch_assoc()["stock"];
+    check($stockAfterRetry === $stockAfterDecline, "Repeated decline callback does not restore stock twice");
     $workflowOrder = make_order($conn, $customer, $restaurant, $menu);
     $createdOrders[] = $workflowOrder;
     check(

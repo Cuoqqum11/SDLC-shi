@@ -1,5 +1,6 @@
 <?php
 require dirname(__DIR__) . "/includes/db.php";
+require_once dirname(__DIR__) . "/includes/vnpay.php";
 $me = user();
 if ($me && in_array($me["role"], ["Restaurant", "Driver", "Admin"], true)) {
     header(
@@ -17,7 +18,8 @@ if ($_SERVER["REQUEST_METHOD"] === "POST" && isset($_POST["cart_action"])) {
     check_csrf();
     $itemId = (int) ($_POST["item_id"] ?? 0);
     $qty = (int) ($_POST["quantity"] ?? 0);
-    $ok = cart_set($conn, $itemId, $qty);
+    $preferences = trim($_POST["item_preferences"] ?? "");
+    $ok = cart_set($conn, $itemId, $qty, $preferences);
     flash(
         $ok
             ? ($qty > 0
@@ -39,7 +41,13 @@ if ($_SERVER["REQUEST_METHOD"] === "POST" && isset($_POST["checkout"])) {
     $address = trim($_POST["address"] ?? "");
     $note = trim($_POST["note"] ?? "");
     $saveAddress = !empty($_POST["save_address"]);
-    if (!$cart) {
+    $paymentMethod = ($_POST["payment_method"] ?? "Cash") === "VNPAY" ? "VNPAY" : "Cash";
+    if ($paymentMethod === "VNPAY" && !vnpay_is_configured()) {
+        $error = "Online payment is not configured yet. Choose Cash on Delivery or ask the administrator to configure VNPay.";
+    }
+    if ($error !== "") {
+        // Keep the cart intact when the selected payment option is unavailable.
+    } elseif (!$cart) {
         $error = "Your cart is empty.";
     } elseif (
         $addressId === 0 &&
@@ -101,7 +109,7 @@ if ($_SERVER["REQUEST_METHOD"] === "POST" && isset($_POST["checkout"])) {
                 $restaurantId = (int) $item["restaurant_id"];
                 $fee = (float) $item["delivery_fee"];
                 $subtotal += (float) $item["price"] * $quantity;
-                $items[] = [$item, $quantity];
+                $items[] = [$item, $quantity, (string) ($cart[$item["id"]]["item_preferences"] ?? "")];
             }
             if (count($items) !== count($cart)) {
                 throw new RuntimeException(
@@ -117,18 +125,20 @@ if ($_SERVER["REQUEST_METHOD"] === "POST" && isset($_POST["checkout"])) {
                 $addressId = $conn->insert_id;
             }
             $total = $subtotal + $fee;
-            $payment = "Cash";
-            $payStatus = "Cash due";
+            $payment = $paymentMethod;
+            $payStatus = $paymentMethod === "VNPAY" ? "Pending" : "Cash due";
             $s = $conn->prepare(
-                "INSERT INTO orders(customer_id,restaurant_id,status,subtotal,delivery_fee,total,payment_method,payment_status,delivery_address,recipient_name,recipient_phone,address_id,customer_note) VALUES(?,?,'Placed',?,? ,?,'Cash','Cash due',?,?,?,?,?)",
+                "INSERT INTO orders(customer_id,restaurant_id,status,subtotal,delivery_fee,total,payment_method,payment_status,delivery_address,recipient_name,recipient_phone,address_id,customer_note) VALUES(?,?,'Placed',?,?,?,?,?,?,?,?,?,?)",
             );
             $s->bind_param(
-                "iidddsssis",
+                "iidddsssssis",
                 $me["id"],
                 $restaurantId,
                 $subtotal,
                 $fee,
                 $total,
+                $payment,
+                $payStatus,
                 $address,
                 $recipient,
                 $phone,
@@ -138,21 +148,22 @@ if ($_SERVER["REQUEST_METHOD"] === "POST" && isset($_POST["checkout"])) {
             $s->execute();
             $orderId = $conn->insert_id;
             $oi = $conn->prepare(
-                "INSERT INTO order_items(order_id,menu_item_id,item_name,unit_price,quantity) VALUES(?,?,?,?,?)",
+                "INSERT INTO order_items(order_id,menu_item_id,item_name,unit_price,quantity,item_preferences) VALUES(?,?,?,?,?,?)",
             );
             $stock = $conn->prepare(
                 "UPDATE menu_items SET stock=stock-? WHERE id=? AND stock>=?",
             );
-            foreach ($items as [$item, $quantity]) {
+            foreach ($items as [$item, $quantity, $preferences]) {
                 $menuId = (int) $item["id"];
                 $unitPrice = (float) $item["price"];
                 $oi->bind_param(
-                    "iisdi",
+                    "iisdis",
                     $orderId,
                     $menuId,
                     $item["name"],
                     $unitPrice,
                     $quantity,
+                    $preferences,
                 );
                 $oi->execute();
                 $stock->bind_param("iii", $quantity, $menuId, $quantity);
@@ -165,7 +176,25 @@ if ($_SERVER["REQUEST_METHOD"] === "POST" && isset($_POST["checkout"])) {
             }
             record_status($conn, $orderId, $me["id"], "Placed");
             cart_clear($conn);
+            if ($paymentMethod === "VNPAY") {
+                $txnRef = "MD" . $orderId . strtoupper(bin2hex(random_bytes(5)));
+                $amount = (int) round($total * 100);
+                $s = $conn->prepare(
+                    "INSERT INTO payment_transactions(order_id,txn_ref,amount) VALUES(?,?,?)",
+                );
+                $s->bind_param("isi", $orderId, $txnRef, $amount);
+                $s->execute();
+            }
             $conn->commit();
+            if ($paymentMethod === "VNPAY") {
+                $paymentUrl = vnpay_create_payment_url(
+                    $txnRef,
+                    (int) round($total),
+                    (string) ($_SERVER["REMOTE_ADDR"] ?? "127.0.0.1"),
+                );
+                header("Location: " . $paymentUrl);
+                exit();
+            }
             flash("Order #" . $orderId . " placed. Pay cash on delivery.");
             header("Location: order_detail.php?id=" . $orderId);
             exit();
@@ -198,6 +227,7 @@ if ($cart) {
     while ($item = $rows->fetch_assoc()) {
         $qty = (int) $cart[$item["id"]]["quantity"];
         $item["cart_quantity"] = $qty;
+        $item["item_preferences"] = (string) ($cart[$item["id"]]["item_preferences"] ?? "");
         $subtotal += (float) $item["price"] * $qty;
         $fee = (float) $item["delivery_fee"];
         $restaurantName = $item["restaurant"];
@@ -251,11 +281,11 @@ page_start("Your cart and orders");
     $item["name"],
 ) ?></label><input id="qty-<?= $item[
     "id"
-] ?>" type="number" min="0" max="<?= $item[
+] ?>" type="number" min="1" max="<?= min(99, (int) $item[
     "stock"
-] ?>" name="quantity" value="<?= $item[
+] ) ?>" name="quantity" value="<?= $item[
     "cart_quantity"
-] ?>"><button class="button button-sm button-dark" name="cart_action" value="update">Update</button></form><form method="post"><?php csrf_field(); ?><input type="hidden" name="item_id" value="<?= $item[
+] ?>"><label class="sr-only" for="pref-<?= $item["id"] ?>">Dish preferences for <?= h($item["name"]) ?></label><textarea class="textarea" id="pref-<?= $item["id"] ?>" name="item_preferences" maxlength="500" placeholder="Dish preferences (optional)"><?= h($item["item_preferences"]) ?></textarea><button class="button button-sm button-dark" name="cart_action" value="update">Update</button></form><form method="post"><?php csrf_field(); ?><input type="hidden" name="item_id" value="<?= $item[
     "id"
 ] ?>"><input type="hidden" name="quantity" value="0"><button class="button button-sm button-quiet" name="cart_action" value="remove">Remove</button></form></div></article><?php endforeach; ?></div><aside class="panel"><h2>Order summary</h2><div class="row"><span>Subtotal</span><strong><?= money(
     $subtotal,
@@ -276,7 +306,7 @@ if (
     ? "selected"
     : "" ?>><?= h($a["label"]) ?> — <?= h(
      $a["address_line"],
- ) ?></option><?php endforeach; ?></select></div><?php else: ?><input type="hidden" name="address_id" value="0"><?php endif; ?><div data-new-address><div class="field-wrap"><label for="recipient_name">Recipient name</label><input class="input" name="recipient_name" id="recipient_name" autocomplete="name"></div><div class="field-wrap"><label for="recipient_phone">Contact phone</label><input class="input" name="recipient_phone" id="recipient_phone" type="tel" autocomplete="tel"></div><div class="field-wrap"><label for="address">Delivery address</label><input class="input" name="address" id="address" minlength="8" autocomplete="street-address"></div><label class="small"><input type="checkbox" name="save_address" value="1"> Save this address for next time</label></div><div class="field-wrap"><label for="note">Delivery notes (optional)</label><textarea class="textarea" id="note" name="note" maxlength="1000"></textarea></div><p class="help-text">Payment: Cash on Delivery. Online payment is not enabled.</p><button class="button" type="submit" name="checkout" value="1">Place order · <?= money(
+ ) ?></option><?php endforeach; ?></select></div><?php else: ?><input type="hidden" name="address_id" value="0"><?php endif; ?><div data-new-address><div class="field-wrap"><label for="recipient_name">Recipient name</label><input class="input" name="recipient_name" id="recipient_name" autocomplete="name"></div><div class="field-wrap"><label for="recipient_phone">Contact phone</label><input class="input" name="recipient_phone" id="recipient_phone" type="tel" autocomplete="tel"></div><div class="field-wrap"><label for="address">Delivery address</label><input class="input" name="address" id="address" minlength="8" autocomplete="street-address"></div><label class="small"><input type="checkbox" name="save_address" value="1"> Save this address for next time</label></div><div class="field-wrap"><label for="note">Delivery notes (optional)</label><textarea class="textarea" id="note" name="note" maxlength="1000"></textarea></div><div class="field-wrap"><label for="payment_method">Payment method</label><select class="select" id="payment_method" name="payment_method"><option value="Cash">Cash on Delivery</option><?php if (vnpay_is_configured()): ?><option value="VNPAY">VNPay (QR, domestic bank, or supported card)</option><?php endif; ?></select></div><p class="help-text"><?= vnpay_is_configured() ? "VNPay opens its secure hosted checkout. Your order is confirmed to the restaurant after payment." : "VNPay checkout appears after the administrator adds sandbox credentials. Cash on Delivery is available now." ?></p><button class="button" type="submit" name="checkout" value="1">Place order · <?= money(
     $subtotal + $fee,
 ) ?></button><?php endif;
 ?></form></aside></div><?php endif; ?></section>
@@ -306,4 +336,3 @@ if (
     "id"
 ] ?>">Track order</a></div></article><?php endwhile; ?></div><?php endif; ?></section><?php endif;
 page_end();
-

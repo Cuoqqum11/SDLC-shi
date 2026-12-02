@@ -89,6 +89,21 @@ function Login {
     }
 }
 
+# Guests can browse but cannot add food or retain a guest cart.
+$guestSession = New-Session
+$guestPage = Get-Page 'index.php' $guestSession
+Assert ($guestPage.Content -match 'Sign in to order' -and $guestPage.Content -notmatch 'name="add_item"' -and $guestPage.Content -match 'Customer order workflow') `
+    'Guests see the customer workflow and sign-in links instead of cart actions'
+$guestPost = Post-Page 'index.php' $guestSession @{
+    csrf     = Get-CsrfToken (Get-Page 'login.php' $guestSession)
+    item_id  = "$menuItemId"
+    quantity = '1'
+    add_item = 'Add'
+}
+$guestCart = Get-Page 'orders.php' $guestSession
+Assert ($guestPost.Content -match 'Sign in to MealDash' -and $guestCart.Content -match 'Your cart is waiting') `
+    'Server rejects guest cart additions and keeps the cart empty'
+
 # Customer registration, authentication, restaurant discovery, and cart.
 $customer = 'qa_phase2_' + [guid]::NewGuid().ToString('N').Substring(0, 8)
 $session = New-Session
@@ -120,8 +135,8 @@ Assert ($badLogin.response.Content -match 'incorrect') 'Incorrect password is re
 
 $goodLogin = Login $customer 'QA-Customer-Only-123!'
 $customerSession = $goodLogin.session
-Assert ($goodLogin.response.Content -match 'Discover local food') `
-    'Customer login opens the storefront'
+Assert ($goodLogin.response.Content -match 'Discover local food' -and $goodLogin.response.Content -match 'Customer order workflow') `
+    'Customer login opens the storefront workflow'
 
 $homePage = Get-Page 'index.php?q=Grilled' $customerSession
 Assert ($homePage.Content -match 'Saigon Kitchen') `
@@ -135,23 +150,24 @@ $token = Get-CsrfToken $detail
 $null = Post-Page 'index.php' $customerSession @{
     csrf     = $token
     item_id  = "$menuItemId"
-    quantity = '1'
+    quantity = '4'
     add_item = 'Add'
 }
 $cart = Get-Page 'orders.php' $customerSession
-Assert ($cart.Content -match 'Your cart' -and $cart.Content -match 'Order summary') `
-    'Customer can add food and open the cart'
+Assert ($cart.Content -match 'Your cart' -and $cart.Content -match 'Order summary' -and $cart.Content -match 'value="4"') `
+    'Customer can add a chosen dish quantity and open the cart'
 
 $token = Get-CsrfToken $cart
 $null = Post-Page 'orders.php' $customerSession @{
     csrf        = $token
     item_id     = "$menuItemId"
     quantity    = '2'
+    item_preferences = 'Extra chili, no cilantro'
     cart_action = 'update'
 }
 $cart = Get-Page 'orders.php' $customerSession
-Assert ($cart.Content -match 'value="2"') `
-    'Cart quantity updates and totals use database prices'
+Assert ($cart.Content -match 'value="2"' -and $cart.Content -match 'Extra chili, no cilantro') `
+    'Cart quantity, preferences, and totals update from database values'
 
 $token = Get-CsrfToken $cart
 $null = Post-Page 'orders.php' $customerSession @{
@@ -173,6 +189,14 @@ $null = Post-Page 'index.php' $customerSession @{
     add_item = 'Add'
 }
 
+$cart = Get-Page 'orders.php' $customerSession
+$null = Post-Page 'orders.php' $customerSession @{
+    csrf             = Get-CsrfToken $cart
+    item_id          = "$menuItemId"
+    quantity         = '1'
+    item_preferences = 'No cilantro, sauce on side'
+    cart_action      = 'update'
+}
 $cart = Get-Page 'orders.php' $customerSession
 $checkout = Post-Page 'orders.php' $customerSession @{
     csrf           = Get-CsrfToken $cart
@@ -217,8 +241,15 @@ Assert ($blockedPage.Content -match 'Sign in to MealDash') `
 $restaurantLogin = Login 'qa_restaurant' $fixturePassword
 $restaurantSession = $restaurantLogin.session
 $restaurantPage = Get-Page 'restaurant.php' $restaurantSession
-Assert ($restaurantPage.Content -match 'Order management' -and $restaurantPage.Content -match "Order #$orderId") `
-    'Restaurant sees its incoming customer order'
+Assert ($restaurantPage.Content -match 'Order management' -and $restaurantPage.Content -match "Order #$orderId" -and $restaurantPage.Content -match 'Restaurant owner workflow') `
+    'Restaurant sees its incoming order and owner workflow'
+Assert ($restaurantPage.Content -match 'No cilantro, sauce on side') `
+    'Restaurant sees item-level customer preferences'
+Assert ($restaurantPage.Content -match 'SALES ANALYTICS' -and $restaurantPage.Content -match 'last 7 days') `
+    'Restaurant dashboard shows a delivered-sales trend'
+$salesExport = Get-Page 'restaurant/export.php' $restaurantSession
+Assert ($salesExport.Headers['Content-Type'] -match 'text/csv' -and $salesExport.Content -match 'Order ID.*Delivered at') `
+    'Restaurant can download a scoped sales CSV report'
 
 foreach ($nextStatus in @('Accepted', 'Preparing', 'Ready for pickup')) {
     $restaurantPage = Get-Page 'restaurant.php' $restaurantSession
@@ -244,8 +275,8 @@ $null = Post-Page 'courier.php' $driverSession @{
     claim    = 'Accept delivery'
 }
 $driverPage = Get-Page 'courier.php' $driverSession
-Assert ($driverPage.Content -match 'YOUR DELIVERY' -and $driverPage.Content -match 'QA Recipient') `
-    'Courier claims a ready delivery and receives its destination details'
+Assert ($driverPage.Content -match 'YOUR DELIVERY' -and $driverPage.Content -match 'QA Recipient' -and $driverPage.Content -match 'Courier workflow') `
+    'Courier claims a delivery and sees the courier workflow'
 
 foreach ($action in @('picked_up', 'on_the_way')) {
     $driverPage = Get-Page 'courier.php' $driverSession
@@ -258,17 +289,23 @@ foreach ($action in @('picked_up', 'on_the_way')) {
 }
 
 $driverPage = Get-Page 'courier.php' $driverSession
-$null = Post-Page 'courier.php' $driverSession @{
+$gpsResponse = Invoke-WebRequest -Uri ($base + 'delivery_location.php') `
+    -WebSession $driverSession -Method Post -Body @{
     csrf      = Get-CsrfToken $driverPage
     order_id  = "$orderId"
     location  = '1'
     latitude  = '10.7769'
     longitude = '106.7009'
-}
+} -UseBasicParsing
+Assert ($gpsResponse.Content -match '"ok":true') `
+    'Courier can send an authenticated GPS update through the live endpoint'
 $customerSession = (Login $customer 'QA-Customer-Only-123!').session
 $customerDetail = Get-Page "order_detail.php?id=$orderId" $customerSession
 Assert ($customerDetail.Content -match 'View latest courier location' -and $customerDetail.Content -match 'On the way') `
     'Customer sees active status and latest courier GPS link'
+$latestGps = Get-Page "delivery_location.php?order_id=$orderId" $customerSession
+Assert ($latestGps.Content -match '10.7769' -and $latestGps.Content -match '106.7009') `
+    'Customer can poll their own active delivery GPS coordinates'
 
 $driverPage = Get-Page 'courier.php' $driverSession
 $null = Post-Page 'courier.php' $driverSession @{
@@ -306,8 +343,8 @@ Assert ($review.Content -match 'Ratings & reviews' -and $review.Content -match '
 $adminLogin = Login 'qa_admin' $fixturePassword
 $adminSession = $adminLogin.session
 $dashboard = Get-Page 'admin/index.php' $adminSession
-Assert ($dashboard.Content -match 'Delivered revenue' -and $dashboard.Content -match 'Orders by day') `
-    'Admin dashboard uses database-backed metrics and charts'
+Assert ($dashboard.Content -match 'Delivered revenue' -and $dashboard.Content -match 'Orders by day' -and $dashboard.Content -match 'Admin workflow') `
+    'Admin dashboard uses database-backed metrics and its workflow'
 
 $usersPage = Get-Page "admin/users.php?q=$customer" $adminSession
 Assert ($usersPage.Content -match $customer) 'Admin can search for an account'

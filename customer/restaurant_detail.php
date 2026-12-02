@@ -214,7 +214,7 @@ page_start($restaurant["name"]);
     $available
 ): ?><form method="post" action="index.php"><?php csrf_field(); ?><input type="hidden" name="item_id" value="<?= $item[
     "id"
-] ?>"><button class="button button-sm" name="add_item">Add to cart</button></form><?php endif; ?></div></div></article><?php
+] ?>"><?php if ($me && $me["role"] === "Customer"): ?><label class="sr-only" for="qty-detail-<?= $item["id"] ?>">Quantity for <?= h($item["name"]) ?></label><input class="input" id="qty-detail-<?= $item["id"] ?>" type="number" name="quantity" value="1" min="1" max="<?= min(99, (int) $item["stock"]) ?>"><button class="button button-sm" name="add_item">Add to cart</button><?php elseif (!$me): ?><a class="button button-sm" href="login.php">Sign in to order</a><?php else: ?><span class="small muted">Customer account required</span><?php endif; ?></form><?php endif; ?></div></div></article><?php
 endwhile; ?></div><?php endif; ?></section>
 <section class="section"><div class="section-heading"><div><p class="eyebrow">FROM OUR DINERS</p><h2>Ratings & reviews</h2></div></div><?php if (
     $reviews->num_rows

@@ -7,6 +7,7 @@ secrets/
 
 # Documentation kept locally by request
 *.md
+!README.md
 docs/
 
 # User-provided uploads and generated runtime data

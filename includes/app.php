@@ -313,7 +313,7 @@ function current_cart(mysqli $conn): array
     $u = user();
     if ($u && $u["role"] === "Customer") {
         $s = $conn->prepare(
-            "SELECT ci.menu_item_id,ci.quantity,m.restaurant_id FROM cart_items ci JOIN menu_items m ON m.id=ci.menu_item_id WHERE ci.user_id=?",
+            "SELECT ci.menu_item_id,ci.quantity,ci.item_preferences,m.restaurant_id FROM cart_items ci JOIN menu_items m ON m.id=ci.menu_item_id WHERE ci.user_id=?",
         );
         $s->bind_param("i", $u["id"]);
         $s->execute();
@@ -323,15 +323,19 @@ function current_cart(mysqli $conn): array
             $cart[(int) $row["menu_item_id"]] = [
                 "quantity" => (int) $row["quantity"],
                 "restaurant_id" => (int) $row["restaurant_id"],
+                "item_preferences" => $row["item_preferences"] ?? "",
             ];
         }
         return $cart;
     }
-    return $_SESSION["cart"] ?? [];
+    return [];
 }
 function cart_add(mysqli $conn, int $itemId, int $quantity): bool
 {
     $u = user();
+    if (!$u || $u["role"] !== "Customer" || $quantity < 1 || $quantity > 99) {
+        return false;
+    }
     $s = $conn->prepare(
         "SELECT m.restaurant_id,m.stock,m.is_available,r.is_open,r.approval_status,r.opening_time,r.closing_time FROM menu_items m JOIN restaurants r ON r.id=m.restaurant_id WHERE m.id=?",
     );
@@ -355,40 +359,41 @@ function cart_add(mysqli $conn, int $itemId, int $quantity): bool
             return false;
         }
     }
-    $newQty = min(
-        (int) $item["stock"],
-        max(1, (int) ($cart[$itemId]["quantity"] ?? 0) + $quantity),
-    );
-    if ($u && $u["role"] === "Customer") {
-        $s = $conn->prepare(
-            "INSERT INTO cart_items(user_id,menu_item_id,quantity) VALUES(?,?,?) ON DUPLICATE KEY UPDATE quantity=VALUES(quantity)",
-        );
-        $s->bind_param("iii", $u["id"], $itemId, $newQty);
-        return $s->execute();
+    $newQty = (int) ($cart[$itemId]["quantity"] ?? 0) + $quantity;
+    if ($newQty > min((int) $item["stock"], 99)) {
+        return false;
     }
-    $_SESSION["cart"][$itemId] = [
-        "quantity" => $newQty,
-        "restaurant_id" => (int) $item["restaurant_id"],
-    ];
-    return true;
+    $s = $conn->prepare(
+        "INSERT INTO cart_items(user_id,menu_item_id,quantity,item_preferences) VALUES(?,?,?,'') ON DUPLICATE KEY UPDATE quantity=VALUES(quantity)",
+    );
+    $s->bind_param("iii", $u["id"], $itemId, $newQty);
+    return $s->execute();
 }
-function cart_set(mysqli $conn, int $itemId, int $quantity): bool
+function cart_set(
+    mysqli $conn,
+    int $itemId,
+    int $quantity,
+    string $preferences = "",
+): bool
 {
     $u = user();
+    if (!$u || $u["role"] !== "Customer") {
+        return false;
+    }
     $cart = current_cart($conn);
     if (!isset($cart[$itemId])) {
         return false;
     }
+    $preferences = trim($preferences);
+    if (strlen($preferences) > 500) {
+        return false;
+    }
     if ($quantity <= 0) {
-        if ($u && $u["role"] === "Customer") {
-            $s = $conn->prepare(
-                "DELETE FROM cart_items WHERE user_id=? AND menu_item_id=?",
-            );
-            $s->bind_param("ii", $u["id"], $itemId);
-            return $s->execute();
-        }
-        unset($_SESSION["cart"][$itemId]);
-        return true;
+        $s = $conn->prepare(
+            "DELETE FROM cart_items WHERE user_id=? AND menu_item_id=?",
+        );
+        $s->bind_param("ii", $u["id"], $itemId);
+        return $s->execute();
     }
     $s = $conn->prepare("SELECT stock,is_available FROM menu_items WHERE id=?");
     $s->bind_param("i", $itemId);
@@ -401,16 +406,14 @@ function cart_set(mysqli $conn, int $itemId, int $quantity): bool
     ) {
         return false;
     }
-    $quantity = min(99, $quantity);
-    if ($u && $u["role"] === "Customer") {
-        $s = $conn->prepare(
-            "UPDATE cart_items SET quantity=? WHERE user_id=? AND menu_item_id=?",
-        );
-        $s->bind_param("iii", $quantity, $u["id"], $itemId);
-        return $s->execute();
+    if ($quantity > 99) {
+        return false;
     }
-    $_SESSION["cart"][$itemId]["quantity"] = $quantity;
-    return true;
+    $s = $conn->prepare(
+        "UPDATE cart_items SET quantity=?,item_preferences=? WHERE user_id=? AND menu_item_id=?",
+    );
+    $s->bind_param("isii", $quantity, $preferences, $u["id"], $itemId);
+    return $s->execute();
 }
 function cart_clear(mysqli $conn): void
 {
@@ -425,40 +428,7 @@ function cart_clear(mysqli $conn): void
 }
 function merge_guest_cart(mysqli $conn, int $userId): void
 {
-    $guest = $_SESSION["cart"] ?? [];
-    foreach ($guest as $itemId => $line) {
-        $s = $conn->prepare(
-            "SELECT stock,restaurant_id FROM menu_items WHERE id=? AND is_available=1",
-        );
-        $s->bind_param("i", $itemId);
-        $s->execute();
-        $item = $s->get_result()->fetch_assoc();
-        if (!$item || $item["restaurant_id"] !== (int) $line["restaurant_id"]) {
-            continue;
-        }
-        $existing = current_cart($conn);
-        $compatible = true;
-        foreach ($existing as $current) {
-            if (
-                (int) $current["restaurant_id"] !== (int) $item["restaurant_id"]
-            ) {
-                $compatible = false;
-                break;
-            }
-        }
-        if (!$compatible) {
-            continue;
-        }
-        $qty = min((int) $item["stock"], (int) $line["quantity"]);
-        if ($qty > 0) {
-            $i = (int) $itemId;
-            $s = $conn->prepare(
-                "INSERT INTO cart_items(user_id,menu_item_id,quantity) VALUES(?,?,?) ON DUPLICATE KEY UPDATE quantity=LEAST(quantity+VALUES(quantity),99)",
-            );
-            $s->bind_param("iii", $userId, $i, $qty);
-            $s->execute();
-        }
-    }
+    // Drop any legacy guest session cart after sign-in; new carts require authentication.
     unset($_SESSION["cart"]);
 }
 function store_food_image(array $file): ?string
@@ -588,6 +558,24 @@ function release_delivery(mysqli $conn, int $orderId, int $driverId): bool
         $conn->rollback();
         error_log("Delivery release failed: " . $e->getMessage());
         return false;
+    }
+}
+function restore_order_stock(mysqli $conn, int $orderId): void
+{
+    $restore = $conn->prepare(
+        "SELECT menu_item_id,quantity FROM order_items WHERE order_id=? FOR UPDATE",
+    );
+    $restore->bind_param("i", $orderId);
+    $restore->execute();
+    $lines = $restore->get_result();
+    $add = $conn->prepare("UPDATE menu_items SET stock=stock+? WHERE id=?");
+    while ($line = $lines->fetch_assoc()) {
+        if ($line["menu_item_id"]) {
+            $quantity = (int) $line["quantity"];
+            $menuId = (int) $line["menu_item_id"];
+            $add->bind_param("ii", $quantity, $menuId);
+            $add->execute();
+        }
     }
 }
 function record_driver_location(
@@ -759,28 +747,37 @@ function transition_order(
             $conn->rollback();
             return false;
         }
-        if ($next === "Cancelled" && trim($reason) === "") {
+    if ($next === "Cancelled" && strlen(trim($reason)) < 5) {
             $conn->rollback();
             return false;
         }
         if ($next === "Cancelled") {
-            $restore = $conn->prepare(
-                "SELECT menu_item_id,quantity FROM order_items WHERE order_id=? FOR UPDATE",
-            );
-            $restore->bind_param("i", $orderId);
-            $restore->execute();
-            $lines = $restore->get_result();
-            $add = $conn->prepare(
-                "UPDATE menu_items SET stock=stock+? WHERE id=?",
-            );
-            while ($line = $lines->fetch_assoc()) {
-                if ($line["menu_item_id"]) {
-                    $qty = (int) $line["quantity"];
-                    $menu = (int) $line["menu_item_id"];
-                    $add->bind_param("ii", $qty, $menu);
-                    $add->execute();
-                }
+            if (
+                $order["payment_method"] === "VNPAY" &&
+                $order["payment_status"] === "Pending" &&
+                $actorRole !== "Admin"
+            ) {
+                $conn->rollback();
+                return false;
             }
+            restore_order_stock($conn, $orderId);
+            if (
+                $order["payment_method"] === "VNPAY" &&
+                $order["payment_status"] === "Paid"
+            ) {
+                $refundStatus = "Refund pending";
+                $s = $conn->prepare("UPDATE orders SET payment_status=? WHERE id=?");
+                $s->bind_param("si", $refundStatus, $orderId);
+                $s->execute();
+            }
+        }
+        if (
+            $order["payment_method"] === "VNPAY" &&
+            $order["payment_status"] !== "Paid" &&
+            $actorRole !== "Admin"
+        ) {
+            $conn->rollback();
+            return false;
         }
         $s = $conn->prepare(
             "UPDATE orders SET status=?,cancellation_reason=? WHERE id=?",
