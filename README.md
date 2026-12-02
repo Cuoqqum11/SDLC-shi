@@ -187,6 +187,52 @@ Get-ChildItem -Recurse -Filter *.php | ForEach-Object {
 
 The root PHP files such as `index.php`, `login.php`, and `orders.php` are short route wrappers. Edit the matching implementation in its feature folder.
 
+## 9. Code walkthrough: follow each role from file to file
+
+Start at the URL entry point, then follow the `require` into the feature page. Most of the business rules are shared in `includes/app.php`; `includes/db.php` creates the database connection and loads those helpers. `require_role()` is the server-side access gate. The role workflow cards are presentation only and are rendered by `includes/workflows.php`.
+
+### Shared foundation
+
+1. `index.php` is the public storefront entry point. `login.php` and `register.php` route into `auth/login.php` and `auth/register.php`.
+2. Those pages use `includes/db.php`, which connects to MySQL and loads `includes/app.php`.
+3. In `includes/app.php`, start with `user()` and `require_role()` to see how the signed-in account and allowed role are checked. Continue to the cart helpers (`cart_add()`, cart updates/removal) and then `transition_order()` for the shared order state rules and notifications.
+4. `schema.sql` defines the records those flows read and write: `users`/`roles`, `restaurants`, `menu_items`, `cart_items`, `orders`/`order_items`, `payment_transactions`, `delivery_locations`, `restaurant_applications`, `notifications`, and `admin_activity_log`.
+
+### Customer: browse → cart → checkout → track → review
+
+1. Start at `index.php` → `customer/storefront.php`. It queries approved restaurants and available dishes. The add-to-cart POST is role-checked there and calls `cart_add()` in `includes/app.php`.
+2. Open `restaurant_detail.php` → `customer/restaurant_detail.php` to inspect a restaurant menu, add dishes, favorite the restaurant, or submit a review after ordering.
+3. Open `orders.php` → `customer/orders.php`. This page displays the cart and order list. Its checkout handler validates the Customer role and delivery details, rechecks opening status and stock, then creates the order and order items and decrements stock in a database transaction.
+4. For Cash on Delivery, follow the redirect back to the order list. For VNPay, checkout calls `includes/vnpay.php` to create the hosted payment URL; `vnpay_return.php` handles the browser return and `vnpay_ipn.php` handles the server callback. Both callbacks use the shared signature/amount validation in `includes/vnpay.php` before updating payment state.
+5. Open `order_detail.php` → `customer/order_detail.php` to see the order lifecycle and latest courier position. Its browser refresh requests go to `delivery_location.php`; only the owning customer can read an active delivery's coordinates.
+
+### Restaurant owner: apply → approval → menu and orders → sales
+
+1. Begin at `account.php` → `customer/account.php`, then use the partner application link `restaurant_apply.php` → `customer/restaurant_apply.php`. This writes a pending `restaurant_applications` record.
+2. Admin approval happens in `admin/restaurants.php`: approval creates the restaurant record and grants the Restaurant role. After signing in again, the owner opens `restaurant.php` → `restaurant/dashboard.php`.
+3. In `restaurant/dashboard.php`, follow the POST `action` handlers: `add_item` and `edit_item` manage menu/stock, `settings` updates the owner's own restaurant, and `order_status` advances its orders. The page scopes all of these operations to the signed-in owner's restaurant.
+4. The accepted/preparing/ready rules are enforced by `transition_order()` in `includes/app.php`, called from the dashboard. That shared helper updates status, writes order history, and sends in-app notifications.
+5. The dashboard's analytics use the same restaurant ID. Its sales download goes to `restaurant/export.php`, which independently checks the role and owner before streaming CSV.
+
+### Courier: claim → pickup → transit/GPS → delivered
+
+1. Admin assigns the Driver role in `admin/users.php`; the courier signs in and opens `courier.php` → `courier/dashboard.php`.
+2. `courier/dashboard.php` lists unassigned orders that are Ready for pickup and the signed-in driver's own deliveries. Its actions claim a delivery and request the next legal delivery status through `transition_order()` in `includes/app.php`.
+3. The dashboard's browser GPS code POSTs coordinates to `delivery_location.php`. That endpoint checks the Driver role and CSRF token, then calls `record_driver_location()` in `includes/app.php`; the helper only saves a point for the driver assigned to an active delivery.
+4. The customer-facing `customer/order_detail.php` polls the GET form of `delivery_location.php`, which checks order ownership and active status before returning the latest point from `delivery_locations`.
+
+### Admin: onboard partners → assign access → oversee → report
+
+1. Start at `admin/index.php` for platform totals and recent activity. It requires the Admin role before reading dashboard data.
+2. `admin/restaurants.php` reviews partner applications, creates approved restaurant records, and can suspend or restore listings. `admin/users.php` assigns roles and enables/disables accounts.
+3. `admin/orders.php` searches and filters orders. Overrides call `transition_order()` in `includes/app.php`, require a reason, and are written to `admin_activity_log`.
+4. `admin/reports.php` links to `admin/export.php` for date-filtered platform CSV files. The restaurant owner's separate CSV endpoint is `restaurant/export.php`.
+5. For payments, trace from `includes/vnpay.php` to the root callback routes `vnpay_return.php` and `vnpay_ipn.php`. Refunds for paid, cancelled VNPay orders still have to be issued by an administrator in the VNPay merchant portal.
+
+### Fastest files to read first
+
+For a compact tour, read these in order: `index.php`, `includes/db.php`, `includes/app.php` (role checks, cart, order transitions, GPS), `customer/orders.php` (checkout), `restaurant/dashboard.php`, `courier/dashboard.php`, `admin/restaurants.php`, `admin/orders.php`, then `schema.sql` to see the stored data model.
+
 
 ## Workflow references
 
