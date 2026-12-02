@@ -1,5 +1,5 @@
 Options -Indexes
-DirectoryIndex routes/index.php
+DirectoryIndex routes/index.php index.php
 
 <IfModule mod_rewrite.c>
     RewriteEngine On

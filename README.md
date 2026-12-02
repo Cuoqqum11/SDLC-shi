@@ -135,6 +135,13 @@ The script does not copy data from a separate `milk_products` database. Keep the
 
 The database connection can be changed with these environment variables when needed: `FOOD_DB_HOST`, `FOOD_DB_PORT`, `FOOD_DB_USER`, `FOOD_DB_PASSWORD`, and `FOOD_DB_NAME`. XAMPP defaults are used when they are not set. Never commit real passwords or secrets.
 
+## Troubleshooting recent fixes
+
+- **Opening `/admin/` returns Forbidden:** `.htaccess` sets `DirectoryIndex routes/index.php index.php`. The storefront uses the first entry, while existing feature folders such as `admin/` can fall back to their own `index.php`. Keep `Options -Indexes` enabled; it prevents directory listings and should not prevent a directory with an index file from loading.
+- **Sign out reports that `app.php` cannot be found:** `auth/logout.php` loads `includes/db.php` using a path based on the file's own directory. That shared bootstrap starts the session and loads `includes/app.php` before logout clears the session and redirects to `login.php`.
+
+MySQL data-directory recovery, database backups/imports, and changing a particular person's role are machine-specific administrative actions. They are not performed by the website code or by importing the standard setup script; back up the database before doing local recovery or data changes.
+
 ## 7. Run the automated checks (optional)
 
 The tests require XAMPP MySQL/MariaDB and PHP. **Do not run them against a database with real data.** Make a temporary copy of `schema.sql`, replace its database name `food_products` with `food_products_phase2_test`, and import that temporary copy in phpMyAdmin. Keep the original `schema.sql` unchanged. Then open PowerShell in the project folder.

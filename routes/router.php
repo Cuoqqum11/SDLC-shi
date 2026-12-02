@@ -37,7 +37,7 @@ if (
     $requestedFile !== false &&
     $projectRoot !== false &&
     str_starts_with($requestedFile, $projectRoot . DIRECTORY_SEPARATOR) &&
-    is_file($requestedFile)
+    (is_file($requestedFile) || is_dir($requestedFile))
 ) {
     return false;
 }

@@ -1,5 +1,5 @@
 <?php
-require "app.php";
+require dirname(__DIR__) . "/includes/db.php";
 $_SESSION = [];
 if (ini_get("session.use_cookies")) {
     $p = session_get_cookie_params();
