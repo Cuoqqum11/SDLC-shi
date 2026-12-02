@@ -1,5 +1,5 @@
 <?php
-require __DIR__ . "/includes/db.php";
+require dirname(__DIR__) . "/includes/db.php";
 header("Cache-Control: no-store, private");
 header("Content-Type: application/json; charset=utf-8");
 $me = user();

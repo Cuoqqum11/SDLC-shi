@@ -1,5 +1,5 @@
 <?php
-require "../db.php";
+require "../includes/db.php";
 require_once __DIR__ . "/../includes/workflows.php";
 require_role(["Admin"]);
 $users = (int) $conn->query("SELECT COUNT(*) n FROM users")->fetch_assoc()["n"];

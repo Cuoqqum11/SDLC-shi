@@ -1,6 +1,6 @@
 <?php
-require __DIR__ . "/includes/db.php";
-require_once __DIR__ . "/includes/vnpay.php";
+require dirname(__DIR__) . "/includes/db.php";
+require_once dirname(__DIR__) . "/includes/vnpay.php";
 header("Content-Type: application/json; charset=utf-8");
 if ($_SERVER["REQUEST_METHOD"] !== "GET") {
     http_response_code(405);

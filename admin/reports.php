@@ -1,5 +1,5 @@
 <?php
-require "../db.php";
+require "../includes/db.php";
 require_role(["Admin"]);
 page_start("Reports & exports", "admin");
 ?><section class="section-heading"><div><p class="eyebrow">DATA FOR DECISIONS</p><h2>Reports & exports</h2><p>Download current platform records as spreadsheet-safe CSV files.</p></div></section><div class="food-grid"><?php

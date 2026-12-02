@@ -1,0 +1,8 @@
+Options -Indexes
+DirectoryIndex routes/index.php
+
+<IfModule mod_rewrite.c>
+    RewriteEngine On
+    RewriteRule ^$ routes/index.php [END]
+    RewriteRule ^(account|courier|delivery_location|index|login|logout|notifications|order_detail|orders|register|restaurant_apply|restaurant_detail|restaurant|vnpay_ipn|vnpay_return)\.php$ routes/$1.php [END]
+</IfModule>

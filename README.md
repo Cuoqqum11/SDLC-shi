@@ -12,7 +12,7 @@ The default project path used in this guide is `D:\xampp\htdocs\milk_products`. 
 
 ## 2. Install and start the website
 
-1. Copy or clone the project into `D:\xampp\htdocs\milk_products`. The folder should contain `schema.sql`, `index.php`, `includes`, and `customer`.
+1. Copy or clone the project into `D:\xampp\htdocs\milk_products`. The folder should contain `schema.sql`, `.htaccess`, `routes`, `includes`, and `customer`.
 2. Open **XAMPP Control Panel**.
 3. Click **Start** beside **Apache** and **MySQL**. Wait until both show as running.
 4. Open phpMyAdmin at [http://localhost/phpmyadmin/](http://localhost/phpmyadmin/).
@@ -24,7 +24,7 @@ If the browser shows a database error, check that MySQL is running and that the 
 
 ### If your folder has a different name
 
-The URL uses the folder name inside `htdocs`. For example, if the project is in `D:\xampp\htdocs\mealdash`, open `http://localhost/mealdash/` instead. The project currently keeps small root-level PHP routes so the regular storefront links continue to work.
+The URL uses the folder name inside `htdocs`. For example, if the project is in `D:\xampp\htdocs\mealdash`, open `http://localhost/mealdash/` instead. Apache's rewrite rules in `.htaccess` keep the familiar URLs (such as `index.php` and `orders.php`) while the PHP route files live under `routes/`.
 
 ## 3. Create the first administrator
 
@@ -119,7 +119,7 @@ For a restaurant partner, prefer the application and approval flow. For a courie
 Cash on Delivery works without external credentials. VNPay is optional and its checkout option appears only after credentials are configured.
 
 1. Request a **VNPay sandbox merchant account** and test credentials from VNPay. The project uses VNPay's hosted gateway and never handles card or bank credentials itself.
-2. Copy `config.local.example.php` to `config.local.php` in the project root. Fill in `VNPAY_TMN_CODE` and `VNPAY_HASH_SECRET` using your sandbox values. Keep the sandbox payment URL while testing.
+2. Copy `config/config.local.example.php` to `config.local.php` in the project root. Fill in `VNPAY_TMN_CODE` and `VNPAY_HASH_SECRET` using your sandbox values. Keep the sandbox payment URL while testing.
 3. Set `VNPAY_RETURN_URL` to the public browser-return URL for this project. Local XAMPP default: `http://localhost/milk_products/vnpay_return.php`.
 4. Configure the VNPay merchant IPN/notification URL as `https://YOUR_PUBLIC_HOST/vnpay_ipn.php`. VNPay must reach this URL directly; localhost is not reachable from VNPay. For local sandbox tests, use a temporary HTTPS tunnel and set the return URL and IPN URL to the tunnel address. Recreate the tunnel URL if it changes.
 5. Start Apache and MySQL, then place a VNPay test order. The app checks the callback signature, merchant code, transaction reference and exact amount before updating payment state. The IPN endpoint should receive a public HTTPS URL.
@@ -149,7 +149,7 @@ $env:FOOD_DB_NAME = 'food_products_phase2_test'
 Start the local PHP test server in that PowerShell window:
 
 ```powershell
-& 'D:\xampp\php\php.exe' -S 127.0.0.1:8765 -t 'D:\xampp\htdocs\milk_products'
+& 'D:\xampp\php\php.exe' -S 127.0.0.1:8765 -t 'D:\xampp\htdocs\milk_products' 'D:\xampp\htdocs\milk_products\routes\router.php'
 ```
 
 Open a second PowerShell window in the project folder and run:
@@ -174,6 +174,8 @@ Get-ChildItem -Recurse -Filter *.php | ForEach-Object {
 
 | Folder or file | What it contains |
 | --- | --- |
+| `routes/` | Public PHP entry points; `.htaccess` maps the existing URLs to these files |
+| `config/` | Safe example configuration files (copy secrets to ignored root `config.local.php`) |
 | `auth/` | Login, registration, and logout implementation |
 | `customer/` | Storefront, restaurant details, cart/checkout, account, and order pages |
 | `restaurant/` | Restaurant owner dashboard |
@@ -185,15 +187,15 @@ Get-ChildItem -Recurse -Filter *.php | ForEach-Object {
 | `tests/` | Automated checks and isolated test fixtures |
 | `schema.sql` | Database setup and starter content for `food_products` |
 
-The root PHP files such as `index.php`, `login.php`, and `orders.php` are short route wrappers. Edit the matching implementation in its feature folder.
+The short public route wrappers are in `routes/`. In the browser, Apache continues to serve familiar URLs such as `/index.php`, `/login.php`, and `/orders.php`; `.htaccess` sends those requests to the matching route file. Edit the implementation in its feature folder, not the wrapper.
 
 ## 9. Code walkthrough: follow each role from file to file
 
-Start at the URL entry point, then follow the `require` into the feature page. Most of the business rules are shared in `includes/app.php`; `includes/db.php` creates the database connection and loads those helpers. `require_role()` is the server-side access gate. The role workflow cards are presentation only and are rendered by `includes/workflows.php`.
+Start at the URL entry point, then follow the `require` into the feature page. The URL `/index.php` is mapped by `.htaccess` to `routes/index.php`, which requires `customer/storefront.php`. Most of the business rules are shared in `includes/app.php`; `includes/db.php` creates the database connection and loads those helpers. `require_role()` is the server-side access gate. The role workflow cards are presentation only and are rendered by `includes/workflows.php`.
 
 ### Shared foundation
 
-1. `index.php` is the public storefront entry point. `login.php` and `register.php` route into `auth/login.php` and `auth/register.php`.
+1. Public URLs such as `/index.php`, `/login.php`, and `/register.php` map to `routes/index.php`, `routes/login.php`, and `routes/register.php`. Those wrappers require `customer/storefront.php`, `auth/login.php`, and `auth/register.php` respectively.
 2. Those pages use `includes/db.php`, which connects to MySQL and loads `includes/app.php`.
 3. In `includes/app.php`, start with `user()` and `require_role()` to see how the signed-in account and allowed role are checked. Continue to the cart helpers (`cart_add()`, cart updates/removal) and then `transition_order()` for the shared order state rules and notifications.
 4. `schema.sql` defines the records those flows read and write: `users`/`roles`, `restaurants`, `menu_items`, `cart_items`, `orders`/`order_items`, `payment_transactions`, `delivery_locations`, `restaurant_applications`, `notifications`, and `admin_activity_log`.
@@ -231,7 +233,7 @@ Start at the URL entry point, then follow the `require` into the feature page. M
 
 ### Fastest files to read first
 
-For a compact tour, read these in order: `index.php`, `includes/db.php`, `includes/app.php` (role checks, cart, order transitions, GPS), `customer/orders.php` (checkout), `restaurant/dashboard.php`, `courier/dashboard.php`, `admin/restaurants.php`, `admin/orders.php`, then `schema.sql` to see the stored data model.
+For a compact tour, read these in order: `routes/index.php`, `includes/db.php`, `includes/app.php` (role checks, cart, order transitions, GPS), `customer/orders.php` (checkout), `restaurant/dashboard.php`, `courier/dashboard.php`, `admin/restaurants.php`, `admin/orders.php`, then `schema.sql` to see the stored data model.
 
 
 ## Workflow references

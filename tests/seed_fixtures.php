@@ -7,7 +7,7 @@ if (!str_contains($dbName, "phase2_")) {
     );
     exit(2);
 }
-require __DIR__ . "/../db.php";
+require __DIR__ . "/../includes/db.php";
 $password = "Phase2-QA-Only-2026!";
 $roleIds = [];
 foreach ($conn->query("SELECT RoleName,RoleID FROM roles") as $r) {

@@ -7,7 +7,7 @@ if (!str_contains($dbName, "phase2_")) {
     );
     exit(2);
 }
-require __DIR__ . "/../db.php";
+require __DIR__ . "/../includes/db.php";
 putenv("VNPAY_TMN_CODE=PHASE2TEST");
 putenv("VNPAY_HASH_SECRET=phase2-test-only-secret");
 require_once __DIR__ . "/../includes/vnpay.php";

@@ -1,6 +1,6 @@
 <?php
-require __DIR__ . "/includes/db.php";
-require_once __DIR__ . "/includes/vnpay.php";
+require dirname(__DIR__) . "/includes/db.php";
+require_once dirname(__DIR__) . "/includes/vnpay.php";
 $result = vnpay_process_callback($conn, $_GET);
 $reference = (string) ($_GET["vnp_TxnRef"] ?? "");
 $orderId = 0;
