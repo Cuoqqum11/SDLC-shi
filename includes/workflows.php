@@ -4,8 +4,8 @@ function role_workflow_panel(string $role): void
 {
     $workflows = [
         "Customer" => [
-            "title" => "Customer order workflow",
-            "summary" => "Browse freely, then sign in before building a cart and placing an order.",
+            "title" => "Quick ordering guide",
+            "summary" => "Browse menus while signed out. Sign in as a Customer before adding food or checking out.",
             "steps" => [
                 ["Sign in or register", "A Customer account is required before adding food.", "login.php", "Sign in"],
                 ["Choose food and quantity", "Pick an open restaurant, then choose 1–99 units within available stock.", "index.php", "Browse restaurants"],
@@ -51,6 +51,25 @@ function role_workflow_panel(string $role): void
     }
 
     $workflow = $workflows[$role];
+    if ($role === "Customer") {
+        ?>
+        <details class="customer-order-guide">
+            <summary><strong>New to MealDash?</strong> See the quick ordering guide</summary>
+            <p class="muted"><?= h($workflow["summary"]) ?></p>
+            <ol class="role-workflow__steps">
+                <?php foreach ($workflow["steps"] as $index => [$title, $description, $href, $linkText]): ?>
+                    <li>
+                        <span class="badge">Step <?= $index + 1 ?></span>
+                        <h3><?= h($title) ?></h3>
+                        <p><?= h($description) ?></p>
+                        <a href="<?= h($href) ?>"><?= h($linkText) ?> →</a>
+                    </li>
+                <?php endforeach; ?>
+            </ol>
+        </details>
+        <?php
+        return;
+    }
     ?>
     <section class="role-workflow panel" aria-labelledby="role-workflow-title">
         <div class="section-heading">

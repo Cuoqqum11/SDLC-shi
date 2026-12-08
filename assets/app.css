@@ -1104,6 +1104,27 @@ tr:last-child td {
 .role-workflow {
   margin: 20px 0;
 }
+.customer-order-guide {
+  margin: 14px 0;
+  color: var(--muted);
+  font-size: 0.92rem;
+}
+.customer-order-guide summary {
+  width: fit-content;
+  cursor: pointer;
+}
+.customer-order-guide summary strong {
+  color: var(--ink, #252a31);
+}
+.customer-order-guide[open] {
+  padding: 14px 16px;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: var(--surface, #fff);
+}
+.customer-order-guide > p {
+  margin: 10px 0;
+}
 .role-workflow__steps {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 210px), 1fr));

@@ -79,12 +79,12 @@ function make_order(
 try {
     $seededMenus = (int) $conn
         ->query(
-            "SELECT COUNT(*) n FROM restaurants r WHERE r.name IN ('Saigon Kitchen','Little Oven Pizza','Lantern Noodle House','Lotus Garden Kitchen','Street Burger Co.','Sweet Corner Cafe') AND (SELECT COUNT(*) FROM menu_items m WHERE m.restaurant_id=r.id)>=6",
+            "SELECT COUNT(*) n FROM restaurants r WHERE r.name IN ('Saigon Kitchen','Little Oven Pizza','Lantern Noodle House','Lotus Garden Kitchen','Street Burger Co.','Sweet Corner Cafe','Saigon Street Wok','Bep Nha Family Kitchen','Tokyo Bento House','Crispy Bird Chicken') AND (SELECT COUNT(*) FROM menu_items m WHERE m.restaurant_id=r.id)>=6",
         )
         ->fetch_assoc()["n"];
     check(
-        $seededMenus === 6,
-        "Schema includes six demo restaurants with at least six dishes each",
+        $seededMenus === 10,
+        "Schema includes ten demo restaurants with at least six dishes each",
     );
     $roles = [];
     foreach ($conn->query("SELECT RoleName,RoleID FROM roles") as $r) {

@@ -53,7 +53,7 @@ Do not leave the example username in the SQL. Only assign Admin to accounts you 
 
 ## 4. How to use MealDash
 
-The Customer storefront and each Restaurant, Courier, and Admin dashboard include an in-app workflow panel with links to the next task for that role.
+The Customer storefront keeps its ordering help collapsed until requested. Restaurant, Courier, and Admin dashboards include role-specific workflow panels.
 
 ### Customer
 
@@ -102,7 +102,7 @@ For a restaurant partner, prefer the application and approval flow. For a courie
 - Couriers can claim ready orders, update delivery status, and opt in to browser GPS sharing while an active-delivery page is open. Customers see updated coordinates on the order page.
 - The cart stores per-dish preference notes with the order. Restaurant owners see those notes alongside the delivery note.
 - Restaurant owners see delivered revenue, seven-day sales, best sellers, low-stock counts, incoming orders, and a scoped sales CSV export.
-- The starter schema seeds six approved demo restaurants with at least six menu items each. They are browse/order demo listings without owner accounts; use partner onboarding to create an owner-managed restaurant.
+- The starter schema seeds ten approved demo restaurants with at least six menu items each. They are browse/order demo listings without owner accounts; use partner onboarding to create an owner-managed restaurant.
 - Cash on Delivery is available by default. VNPay hosted sandbox checkout is implemented and requires merchant credentials plus a publicly reachable HTTPS IPN callback before end-to-end payment testing.
 - Live GPS requires the courier page to stay open and location permission. This local version does not provide background tracking, turn-by-turn routing, or delivery ETAs.
 - Notifications are in-app only. Email, SMS, and push delivery are not configured.
@@ -112,7 +112,7 @@ For a restaurant partner, prefer the application and approval flow. For a courie
 - Guest visitors can browse but cannot add food or retain a guest cart. A signed-in Customer role is required at both the UI and server boundary.
 - Each dish quantity is 1–99 and cannot exceed available stock. Price, stock, restaurant hours and open status are revalidated during checkout. One cart can contain one restaurant at a time.
 - Restaurants can only manage their own menu and orders. Dish prices must be positive; stock cannot be negative. Order transitions follow the workflow above, and cancellation requires a meaningful reason.
-- The additive starter seed includes six sample restaurants with at least six dishes each. Sample restaurants have no login owner; a partner must apply and be approved before managing their own restaurant dashboard.
+- The additive starter seed includes ten sample restaurants with at least six dishes each. Sample restaurants have no login owner; a partner must apply and be approved before managing their own restaurant dashboard.
 
 ## VNPay sandbox setup
 
@@ -129,7 +129,7 @@ The default gateway endpoint is VNPay sandbox. The customer can select the payme
 
 ## 6. Database and existing data
 
-`schema.sql` is the import script and database definition for `food_products`. It creates the roles, users, categories, restaurants, menu items, saved addresses, carts, favorites, orders, delivery data, reviews, notifications, applications, and admin activity tables.
+`schema.sql` is the import script and database definition for `food_products`. It creates the roles, users, categories, restaurants, menu items, saved addresses, carts, favorites, orders, delivery data, reviews, notifications, applications, and admin activity tables. It also applies guarded additive columns needed when updating an older MealDash schema and repeatably inserts the ten demo restaurants and their menus.
 
 The script does not copy data from a separate `milk_products` database. Keep the old database and take a backup before any manual migration. Existing `food_products` rows are kept, but you should still back up first and review the schema before importing it into a database that contains important data.
 
@@ -139,6 +139,7 @@ The database connection can be changed with these environment variables when nee
 
 - **Opening `/admin/` returns Forbidden:** `.htaccess` sets `DirectoryIndex routes/index.php index.php`. The storefront uses the first entry, while existing feature folders such as `admin/` can fall back to their own `index.php`. Keep `Options -Indexes` enabled; it prevents directory listings and should not prevent a directory with an index file from loading.
 - **Sign out reports that `app.php` cannot be found:** `auth/logout.php` loads `includes/db.php` using a path based on the file's own directory. That shared bootstrap starts the session and loads `includes/app.php` before logout clears the session and redirects to `login.php`.
+- **Cart reports `Unknown column ci.item_preferences`:** the database is missing the cart-preference field expected by the current code. Back up the database, then import the current `schema.sql` into `food_products`. Its guarded `ALTER TABLE` adds the missing field without dropping cart rows; the seed inserts are repeatable.
 
 MySQL data-directory recovery, database backups/imports, and changing a particular person's role are machine-specific administrative actions. They are not performed by the website code or by importing the standard setup script; back up the database before doing local recovery or data changes.
 

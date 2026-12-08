@@ -92,8 +92,8 @@ function Login {
 # Guests can browse but cannot add food or retain a guest cart.
 $guestSession = New-Session
 $guestPage = Get-Page 'index.php' $guestSession
-Assert ($guestPage.Content -match 'Sign in to order' -and $guestPage.Content -notmatch 'name="add_item"' -and $guestPage.Content -match 'Customer order workflow') `
-    'Guests see the customer workflow and sign-in links instead of cart actions'
+Assert ($guestPage.Content -match 'Sign in to order' -and $guestPage.Content -notmatch 'name="add_item"' -and $guestPage.Content -match 'See the quick ordering guide' -and $guestPage.Content -notmatch 'Customer order workflow') `
+    'Guests see a collapsed ordering guide and sign-in links instead of cart actions'
 $guestPost = Post-Page 'index.php' $guestSession @{
     csrf     = Get-CsrfToken (Get-Page 'login.php' $guestSession)
     item_id  = "$menuItemId"
@@ -135,8 +135,8 @@ Assert ($badLogin.response.Content -match 'incorrect') 'Incorrect password is re
 
 $goodLogin = Login $customer 'QA-Customer-Only-123!'
 $customerSession = $goodLogin.session
-Assert ($goodLogin.response.Content -match 'Discover local food' -and $goodLogin.response.Content -match 'Customer order workflow') `
-    'Customer login opens the storefront workflow'
+Assert ($goodLogin.response.Content -match 'Discover local food' -and $goodLogin.response.Content -match 'See the quick ordering guide') `
+    'Customer login opens the storefront with its optional ordering guide'
 
 $homePage = Get-Page 'index.php?q=Grilled' $customerSession
 Assert ($homePage.Content -match 'Saigon Kitchen') `

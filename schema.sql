@@ -818,3 +818,55 @@ SELECT 'Sweet Corner Cafe' restaurant_name,'Raspberry macarons' item_name,'Almon
 UNION ALL
 SELECT 'Sweet Corner Cafe' restaurant_name,'Vanilla iced latte' item_name,'Double espresso, milk and vanilla over ice.' description,55000 price,'popular' category_slug,'photo-1461023058943-07fcbe16d735' image_id
 ) AS seed JOIN restaurants r ON r.name=seed.restaurant_name JOIN categories c ON c.slug=seed.category_slug WHERE NOT EXISTS (SELECT 1 FROM menu_items m WHERE m.restaurant_id=r.id AND m.name=seed.item_name);
+
+-- Four more sample restaurants bring the catalog to ten. These inserts are repeatable.
+INSERT INTO restaurants (name,description,cuisine,address,delivery_fee,image_url,is_open,approval_status)
+SELECT 'Saigon Street Wok','Vietnamese noodle soups, rice plates and wok favorites.','Vietnamese','District 4',18000,'https://images.unsplash.com/photo-1512058564366-18510be2db19?w=900',1,'Approved'
+WHERE NOT EXISTS (SELECT 1 FROM restaurants WHERE name='Saigon Street Wok');
+
+INSERT INTO restaurants (name,description,cuisine,address,delivery_fee,image_url,is_open,approval_status)
+SELECT 'Bep Nha Family Kitchen','Comforting home-style Vietnamese meals made fresh.','Vietnamese','District 7',17000,'https://images.unsplash.com/photo-1547592180-85f173990554?w=900',1,'Approved'
+WHERE NOT EXISTS (SELECT 1 FROM restaurants WHERE name='Bep Nha Family Kitchen');
+
+INSERT INTO restaurants (name,description,cuisine,address,delivery_fee,image_url,is_open,approval_status)
+SELECT 'Tokyo Bento House','Japanese bento boxes, noodles and small plates.','Japanese','District 1',22000,'https://images.unsplash.com/photo-1579871494447-9811cf80d66c?w=900',1,'Approved'
+WHERE NOT EXISTS (SELECT 1 FROM restaurants WHERE name='Tokyo Bento House');
+
+INSERT INTO restaurants (name,description,cuisine,address,delivery_fee,image_url,is_open,approval_status)
+SELECT 'Crispy Bird Chicken','Crispy fried chicken, sandwiches and shareable sides.','Chicken','District 10',19000,'https://images.unsplash.com/photo-1626082927389-6cd097cdc6ec?w=900',1,'Approved'
+WHERE NOT EXISTS (SELECT 1 FROM restaurants WHERE name='Crispy Bird Chicken');
+
+INSERT INTO menu_items (restaurant_id,category_id,name,description,price,stock,image_url)
+SELECT r.id,c.id,seed.item_name,seed.description,seed.price,30,CONCAT('https://images.unsplash.com/',seed.image_id,'?w=700')
+FROM (
+    SELECT 'Saigon Street Wok' restaurant_name,'Caramelized pork rice plate' item_name,'Slow-braised pork served with jasmine rice and pickles.' description,69000 price,'popular' category_slug,'photo-1512058564366-18510be2db19' image_id
+    UNION ALL SELECT 'Saigon Street Wok','Chicken pho bowl','Ginger chicken broth, rice noodles and fresh herbs.',69000,'asian','photo-1569058242253-92a9c755a0ec'
+    UNION ALL SELECT 'Saigon Street Wok','Beef lemongrass vermicelli','Grilled lemongrass beef, noodles, greens and fish sauce.',79000,'asian','photo-1569718212165-3a8278d5f624'
+    UNION ALL SELECT 'Saigon Street Wok','Garlic morning glory','Wok-tossed greens with garlic and a light savory sauce.',45000,'healthy','photo-1512621776951-a57141f2eefd'
+    UNION ALL SELECT 'Saigon Street Wok','Crispy shrimp spring rolls','Golden shrimp rolls with fresh herbs and dipping sauce.',59000,'popular','photo-1547592180-85f173990554'
+    UNION ALL SELECT 'Saigon Street Wok','Vietnamese egg coffee','Rich iced coffee topped with whipped egg cream.',45000,'desserts','photo-1461023058943-07fcbe16d735'
+    UNION ALL SELECT 'Bep Nha Family Kitchen','Pork clay pot with pepper','Caramelized pork simmered with pepper and served with rice.',79000,'popular','photo-1512058564366-18510be2db19'
+    UNION ALL SELECT 'Bep Nha Family Kitchen','Catfish clay pot','Catfish braised in a savory sauce with steamed rice.',85000,'asian','photo-1547592180-85f173990554'
+    UNION ALL SELECT 'Bep Nha Family Kitchen','Grilled lemongrass chicken','Grilled chicken, rice, cucumber and pickled vegetables.',75000,'popular','photo-1604908176997-125f25cc6f3d'
+    UNION ALL SELECT 'Bep Nha Family Kitchen','Crab spring rolls','Crisp rolls filled with crab, pork and vegetables.',65000,'popular','photo-1547592180-85f173990554'
+    UNION ALL SELECT 'Bep Nha Family Kitchen','Sour fish soup','Tamarind broth with fish, tomato, pineapple and herbs.',69000,'healthy','photo-1569718212165-3a8278d5f624'
+    UNION ALL SELECT 'Bep Nha Family Kitchen','Pandan coconut flan','Silky pandan custard with caramel and coconut cream.',39000,'desserts','photo-1551024506-0bccd828d307'
+    UNION ALL SELECT 'Tokyo Bento House','Chicken katsu bento','Panko chicken, rice, slaw and house tonkatsu sauce.',119000,'asian','photo-1604908176997-125f25cc6f3d'
+    UNION ALL SELECT 'Tokyo Bento House','Salmon teriyaki bento','Teriyaki salmon, rice and seasonal vegetables.',149000,'healthy','photo-1579871494447-9811cf80d66c'
+    UNION ALL SELECT 'Tokyo Bento House','Spicy tuna maki','Tuna, cucumber and spicy mayo rolled with seasoned rice.',99000,'asian','photo-1579871494447-9811cf80d66c'
+    UNION ALL SELECT 'Tokyo Bento House','Vegetable tempura','Crisp seasonal vegetables with tentsuyu dipping sauce.',79000,'healthy','photo-1547592180-85f173990554'
+    UNION ALL SELECT 'Tokyo Bento House','Miso ramen','Noodles in miso broth with egg, corn and mushrooms.',125000,'asian','photo-1569718212165-3a8278d5f624'
+    UNION ALL SELECT 'Tokyo Bento House','Matcha cheesecake','Creamy baked cheesecake with Japanese green tea.',69000,'desserts','photo-1533134242443-d4fd215305ad'
+    UNION ALL SELECT 'Crispy Bird Chicken','Classic crispy chicken meal','Crispy chicken pieces served with fries and slaw.',99000,'popular','photo-1626082927389-6cd097cdc6ec'
+    UNION ALL SELECT 'Crispy Bird Chicken','Spicy glazed wings','Crispy wings tossed in a sweet and spicy glaze.',89000,'popular','photo-1567620832903-9fc6debc209f'
+    UNION ALL SELECT 'Crispy Bird Chicken','Crispy chicken sandwich','Crispy chicken, lettuce and pepper mayo on a toasted bun.',85000,'burgers','photo-1606755962773-d324e0a13086'
+    UNION ALL SELECT 'Crispy Bird Chicken','Chicken tenders','Golden chicken strips with your choice of dipping sauce.',79000,'popular','photo-1626082927389-6cd097cdc6ec'
+    UNION ALL SELECT 'Crispy Bird Chicken','Creamy cabbage slaw','Crunchy cabbage and carrot tossed in a light dressing.',35000,'healthy','photo-1512621776951-a57141f2eefd'
+    UNION ALL SELECT 'Crispy Bird Chicken','Seasoned waffle fries','Crispy waffle-cut potatoes with house seasoning.',39000,'popular','photo-1573080496219-bb080dd4f877'
+) AS seed
+JOIN restaurants r ON r.name=seed.restaurant_name
+JOIN categories c ON c.slug=seed.category_slug
+WHERE NOT EXISTS (
+    SELECT 1 FROM menu_items m
+    WHERE m.restaurant_id=r.id AND m.name=seed.item_name
+);
