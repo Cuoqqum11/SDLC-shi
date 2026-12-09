@@ -1,5 +1,5 @@
 <?php
-require dirname(__DIR__) . "/includes/db.php";
+require dirname(__DIR__) . "/includes/db.php"; //big change 
 $error = "";
 if ($_SERVER["REQUEST_METHOD"] === "POST") {
     check_csrf();
