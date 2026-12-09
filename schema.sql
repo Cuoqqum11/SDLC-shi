@@ -4,6 +4,14 @@ CREATE DATABASE IF NOT EXISTS food_products CHARACTER SET utf8mb4 COLLATE utf8mb
 
 USE food_products;
 
+-- Shared session storage for hosted deployments. Local XAMPP keeps PHP's default file sessions.
+CREATE TABLE IF NOT EXISTS app_sessions (
+    session_id VARCHAR(128) CHARACTER SET ascii COLLATE ascii_bin NOT NULL PRIMARY KEY,
+    session_data MEDIUMBLOB NOT NULL,
+    expires_at DATETIME NOT NULL,
+    INDEX idx_app_sessions_expires_at (expires_at)
+) ENGINE = InnoDB;
+
 CREATE TABLE IF NOT EXISTS roles (
     RoleID INT AUTO_INCREMENT PRIMARY KEY,
     RoleName VARCHAR(40) NOT NULL UNIQUE

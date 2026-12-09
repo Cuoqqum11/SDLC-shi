@@ -1,0 +1,15 @@
+.git
+.github
+.vscode
+.idea
+docs
+tests
+uploads/*
+!uploads/.gitkeep
+config.local.php
+.env
+.env.*
+vendor
+node_modules
+README.md
+*.sql

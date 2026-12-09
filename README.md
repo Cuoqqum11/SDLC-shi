@@ -127,6 +127,34 @@ Cash on Delivery works without external credentials. VNPay is optional and its c
 
 The default gateway endpoint is VNPay sandbox. The customer can select the payment method offered by VNPay (for example QR, domestic bank payment, or supported cards) on the hosted page. Which methods are available depends on the merchant configuration. A VNPay payment that arrives after an admin has cancelled its order is marked **Refund pending**; an administrator must issue and record that refund in the VNPay merchant portal. The app does not call a refund API.
 
+## Deploy on Vercel
+
+Vercel deployment uses the included `Dockerfile` and FrankenPHP. Vercel does not provide this project with a persistent MySQL server, so provision an internet-accessible MySQL database separately before deploying. Do not point a public deployment at your local XAMPP database.
+
+1. Back up any existing data, then import `schema.sql` into the hosted MySQL database. If your provider creates the database for you and disallows `CREATE DATABASE` or `USE`, remove those two statements from a deployment copy of the SQL file and import the rest into the provider-created database.
+2. Push this project to the GitHub repository you want to deploy, then import that repository in the Vercel dashboard. Set the project framework preset to **Container** so Vercel builds the root `Dockerfile`.
+3. Add these Vercel environment variables for **Production** and any Preview environments you use:
+
+   | Variable | Value |
+   | --- | --- |
+   | `FOOD_DB_HOST` | Hosted MySQL hostname |
+   | `FOOD_DB_PORT` | Hosted MySQL port, usually `3306` |
+   | `FOOD_DB_USER` | A dedicated app database user |
+   | `FOOD_DB_PASSWORD` | The app user's database password |
+   | `FOOD_DB_NAME` | The hosted database name, normally `food_products` |
+   | `FOOD_SESSION_DRIVER` | `mysql` |
+   | `VNPAY_TMN_CODE` | Optional VNPay merchant code |
+   | `VNPAY_HASH_SECRET` | Optional VNPay secret; store only in Vercel settings |
+   | `VNPAY_RETURN_URL` | Optional `https://<your-domain>/vnpay_return.php` |
+   | `VNPAY_PAYMENT_URL` | Optional sandbox or production URL from VNPay |
+
+4. Deploy, then check `https://<your-domain>/health` for `ok`. Confirm sign-in, shopping cart, checkout with Cash on Delivery, restaurant order updates and courier assignment. Configure VNPay's IPN callback as `https://<your-domain>/vnpay_ipn.php`; VNPay sandbox credentials and merchant-side callback setup are needed for payment testing.
+5. Attach a custom domain in Vercel and set the final `VNPAY_RETURN_URL` and VNPay IPN URL to that domain. Redeploy after changing environment variables.
+
+The MySQL session table is included in `schema.sql`; set `FOOD_SESSION_DRIVER=mysql` so logins can be shared across container instances. The app's default PHP file sessions remain in use for local XAMPP. Menu-image uploads are deliberately rejected on Vercel until persistent object storage (such as an S3-compatible bucket) is configured; uploaded files on a container's temporary disk can disappear after a restart. Seed images continue to work because they use public image URLs. Never put database or payment secrets in this repository, Dockerfile, or browser code.
+
+Vercel container hosting is documented at [Vercel's PHP container guide](https://vercel.com/kb/guide/deploy-php-on-vercel-with-docker). The PHP runtime shown here is FrankenPHP; the community PHP function runtime is maintained separately from Vercel itself.
+
 ## 6. Database and existing data
 
 `schema.sql` is the import script and database definition for `food_products`. It creates the roles, users, categories, restaurants, menu items, saved addresses, carts, favorites, orders, delivery data, reviews, notifications, applications, and admin activity tables. It also applies guarded additive columns needed when updating an older MealDash schema and repeatably inserts the ten demo restaurants and their menus.

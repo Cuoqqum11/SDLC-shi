@@ -4,7 +4,10 @@ if (session_status() !== PHP_SESSION_ACTIVE) {
     ini_set("session.use_strict_mode", "1");
     ini_set("session.cookie_httponly", "1");
     ini_set("session.cookie_samesite", "Lax");
-    if (!empty($_SERVER["HTTPS"]) && $_SERVER["HTTPS"] !== "off") {
+    if (
+        (!empty($_SERVER["HTTPS"]) && $_SERVER["HTTPS"] !== "off") ||
+        ($_SERVER["HTTP_X_FORWARDED_PROTO"] ?? "") === "https"
+    ) {
         ini_set("session.cookie_secure", "1");
     }
     session_start();
@@ -436,6 +439,11 @@ function store_food_image(array $file): ?string
     if (($file["error"] ?? UPLOAD_ERR_NO_FILE) === UPLOAD_ERR_NO_FILE) {
         return null;
     }
+    if (getenv("VERCEL") === "1") {
+        throw new RuntimeException(
+            "Menu image uploads are unavailable until persistent object storage is configured for this deployment.",
+        );
+    }
     if (
         ($file["error"] ?? UPLOAD_ERR_OK) !== UPLOAD_ERR_OK ||
         ($file["size"] ?? 0) > 3 * 1024 * 1024
@@ -460,7 +468,7 @@ function store_food_image(array $file): ?string
             "Image dimensions must be 6000 × 6000 pixels or smaller.",
         );
     }
-    $directory = __DIR__ . "/uploads/menu";
+    $directory = dirname(__DIR__) . "/uploads/menu";
     if (
         !is_dir($directory) &&
         !mkdir($directory, 0755, true) &&

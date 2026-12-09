@@ -1,5 +1,5 @@
 <?php
-require "../includes/db.php";
+require dirname(__DIR__) . "/includes/db.php";
 require_role(["Admin"]);
 $me = user();
 $error = "";
