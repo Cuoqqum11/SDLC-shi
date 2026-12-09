@@ -1,4 +1,5 @@
 <?php
+// Huy: RoleID values are cast to int before comparing, so each user's current role is selected.
 require dirname(__DIR__) . "/includes/db.php";
 require_role(["Admin"]);
 $me = user();
@@ -167,7 +168,7 @@ if ($error): ?><div class="flash flash-error" role="alert"><?= h(
 ) ?>" placeholder="Name, username or email"><label for="role">Role</label><select class="select" id="role" name="role"><option value="0">All roles</option><?php foreach (
     $roles
     as $role
-): ?><option value="<?= $role["RoleID"] ?>" <?= $roleFilter === $role["RoleID"]
+): ?><option value="<?= $role["RoleID"] ?>" <?= $roleFilter === (int) $role["RoleID"]
     ? "selected"
     : "" ?>><?= h(
     $role["RoleName"],
@@ -193,7 +194,7 @@ if (
     $u["UserName"],
 ) ?>"><?php foreach ($roles as $role): ?><option value="<?= $role[
     "RoleID"
-] ?>" <?= $role["RoleID"] === $u["RoleID"] ? "selected" : "" ?>><?= h(
+] ?>" <?= (int) $role["RoleID"] === (int) $u["RoleID"] ? "selected" : "" ?>><?= h(
     $role["RoleName"],
 ) ?></option><?php endforeach; ?></select><button class="button button-sm" name="action" value="role">Save</button></form><?php else: ?><span class="badge">Your Admin account</span><?php endif; ?></td><td><span class="badge <?= $u[
     "IsActive"
