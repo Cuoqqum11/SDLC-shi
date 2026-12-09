@@ -131,9 +131,30 @@ The default gateway endpoint is VNPay sandbox. The customer can select the payme
 
 Vercel deployment uses the included `Dockerfile` and FrankenPHP. Vercel does not provide this project with a persistent MySQL server, so provision an internet-accessible MySQL database separately before deploying. Do not point a public deployment at your local XAMPP database.
 
-1. Back up any existing data, then import `schema.sql` into the hosted MySQL database. If your provider creates the database for you and disallows `CREATE DATABASE` or `USE`, remove those two statements from a deployment copy of the SQL file and import the rest into the provider-created database.
-2. Push this project to the GitHub repository you want to deploy, then import that repository in the Vercel dashboard. Set the project framework preset to **Container** so Vercel builds the root `Dockerfile`.
-3. Add these Vercel environment variables for **Production** and any Preview environments you use:
+### Free MySQL database on Railway (recommended for a class demo)
+
+Railway's Free plan currently includes MySQL, a 0.5 GB volume, and $1 of monthly usage credit without requiring a credit card. Free services can sleep while idle and stop if the monthly credit runs out, so treat it as a demo database and keep a backup. Railway's current plan limits and behavior are listed in its [Free plan guide](https://docs.railway.com/pricing/free-plan).
+
+1. Open [Railway](https://railway.com/) and sign in.
+2. From the Railway dashboard, choose **New Project**. In the project canvas, click **+ New** and choose **Database → MySQL**. Wait for the MySQL service to finish deploying.
+3. Click the MySQL service, open its **Settings** tab, find **Networking**, and enable **Public Access** / **TCP Proxy** for MySQL's port `3306`. This is needed because the app will run on Vercel, outside Railway. Railway creates a public host and port; public database traffic can use network credit.
+4. In the MySQL service, open **Variables** and note `MYSQLUSER`, `MYSQLPASSWORD`, and `MYSQLDATABASE`. Use Railway's generated `MYSQL_PUBLIC_URL` to get the public host and public port. Keep the password private.
+5. Import the schema from MySQL Workbench: create a connection using the public host, public port, `MYSQLUSER`, and `MYSQLPASSWORD`; connect, open `schema.sql` with **File → Open SQL Script**, and run it with the lightning-bolt button. The script creates/uses `food_products` and inserts the sample catalog. If you already have important data in a database called `food_products`, back it up first.
+6. Keep the Railway host, port, username, and password ready for the Vercel import steps below. Use the public host/port (not Railway's private host/port).
+
+Railway documents its [MySQL service setup](https://docs.railway.com/databases/mysql) and [public TCP connection](https://docs.railway.com/networking/tcp-proxy). Its built-in database view is for looking at tables and rows; MySQL Workbench is the straightforward way to run this project's full SQL setup file.
+
+### Deploy the GitHub project to Vercel
+
+1. Open [Vercel's New Project page](https://vercel.com/new) and sign in with GitHub.
+2. If Vercel asks to connect GitHub, approve access to `Cuoqqum11/SDLC-shi`. Find that repository in the list and click **Import**.
+3. On **Configure Project**, leave **Root Directory** as `./`. Set **Framework Preset** to **Container** (Vercel may choose this automatically because the repository has a root `Dockerfile`). Do not add a build command or output folder. Add the Railway connection fields from step 6 and set `FOOD_DB_NAME` to `food_products`, `FOOD_SESSION_DRIVER` to `mysql`, then click **Deploy**. Add the VNPay variables too only if you already have merchant credentials.
+4. After the deployment finishes, open the generated `*.vercel.app` link. Add `/health` to the end; the page should show `ok`. Test registration, sign-in, and a Cash on Delivery order.
+5. To add or change environment variables later: open the project in Vercel → **Settings** → **Environment Variables**. Save, then redeploy so the new values take effect.
+
+Vercel builds the Docker image in its cloud deployment system; Docker Desktop does not need to run on your laptop to deploy from the connected GitHub repository. The local Docker build is only an optional local check. See Vercel's [Git repository import guide](https://vercel.com/docs/git) and [container deployment guide](https://vercel.com/kb/guide/deploy-php-on-vercel-with-docker).
+
+Add these Vercel environment variables for **Production** and any Preview environments you use:
 
    | Variable | Value |
    | --- | --- |
@@ -148,8 +169,7 @@ Vercel deployment uses the included `Dockerfile` and FrankenPHP. Vercel does not
    | `VNPAY_RETURN_URL` | Optional `https://<your-domain>/vnpay_return.php` |
    | `VNPAY_PAYMENT_URL` | Optional sandbox or production URL from VNPay |
 
-4. Deploy, then check `https://<your-domain>/health` for `ok`. Confirm sign-in, shopping cart, checkout with Cash on Delivery, restaurant order updates and courier assignment. Configure VNPay's IPN callback as `https://<your-domain>/vnpay_ipn.php`; VNPay sandbox credentials and merchant-side callback setup are needed for payment testing.
-5. Attach a custom domain in Vercel and set the final `VNPAY_RETURN_URL` and VNPay IPN URL to that domain. Redeploy after changing environment variables.
+For VNPay, configure the provider's IPN callback as `https://<your-domain>/vnpay_ipn.php`; sandbox credentials and merchant-side callback setup are needed to test online payments. Attach a custom domain in Vercel only after the generated deployment URL works, then change `VNPAY_RETURN_URL` and the IPN callback to that domain.
 
 The MySQL session table is included in `schema.sql`; set `FOOD_SESSION_DRIVER=mysql` so logins can be shared across container instances. The app's default PHP file sessions remain in use for local XAMPP. Menu-image uploads are deliberately rejected on Vercel until persistent object storage (such as an S3-compatible bucket) is configured; uploaded files on a container's temporary disk can disappear after a restart. Seed images continue to work because they use public image URLs. Never put database or payment secrets in this repository, Dockerfile, or browser code.
 
